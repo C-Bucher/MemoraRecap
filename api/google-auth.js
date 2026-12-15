@@ -1,8 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 import { metric } from '@vercel/functions';
-import { getReadyDb } from '../_lib/db.js';
-import { hashPassword, newRandomHex } from '../_lib/auth.js';
-import { buildSessionCookie, getCookie } from '../_lib/http.js';
+import { getReadyDb } from './_lib/db.js';
+import { hashPassword, newRandomHex } from './_lib/auth.js';
+import { buildSessionCookie, getCookie } from './_lib/http.js';
 
 function getOrigin(request) {
   const proto = request.headers.get('x-forwarded-proto') || (request.url.startsWith('https://') ? 'https' : 'http');
@@ -22,18 +22,56 @@ function safeEqual(a, b) {
 }
 
 export async function GET(request) {
-  const startedAt = performance.now();
   const origin = getOrigin(request);
   const isHttps = origin.startsWith('https://') || process.env.VERCEL === '1';
+  const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 
+  if (!clientId || !clientSecret) {
+    return Response.redirect(`${origin}/?auth_notice=google_unconfigured#entrar`, 302);
+  }
+
+  const reqUrl = new URL(request.url);
+  const isCallback =
+    reqUrl.searchParams.get('step') === 'callback' ||
+    reqUrl.searchParams.has('code') ||
+    reqUrl.searchParams.has('error');
+
+  const redirectUri = `${origin}/api/auth/google-callback`;
+
+  // Step 1: Start Google OAuth redirect
+  if (!isCallback) {
+    const state = newRandomHex(24);
+    const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    authUrl.searchParams.set('client_id', clientId);
+    authUrl.searchParams.set('redirect_uri', redirectUri);
+    authUrl.searchParams.set('response_type', 'code');
+    authUrl.searchParams.set('scope', 'openid email profile');
+    authUrl.searchParams.set('state', state);
+    authUrl.searchParams.set('prompt', 'select_account');
+
+    const cookieParts = [
+      `memora_oauth_state=${state}`,
+      'HttpOnly',
+      'SameSite=Lax',
+      'Path=/',
+      'Max-Age=600',
+    ];
+    if (isHttps) cookieParts.push('Secure');
+
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: authUrl.toString(),
+        'Set-Cookie': cookieParts.join('; '),
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
+  // Step 2: Handle Google OAuth callback
+  const startedAt = performance.now();
   try {
-    const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
-    const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
-    if (!clientId || !clientSecret) {
-      return Response.redirect(`${origin}/?auth_notice=google_unconfigured#auth`, 302);
-    }
-
-    const reqUrl = new URL(request.url);
     const errParam = reqUrl.searchParams.get('error');
     const code = reqUrl.searchParams.get('code');
     const state = reqUrl.searchParams.get('state');
@@ -44,13 +82,12 @@ export async function GET(request) {
       return new Response(null, {
         status: 302,
         headers: {
-          Location: `${origin}/?auth_notice=google_failed#auth`,
+          Location: `${origin}/?auth_notice=google_failed#entrar`,
           'Set-Cookie': clearStateCookie(isHttps),
         },
       });
     }
 
-    const redirectUri = `${origin}/api/auth/google-callback`;
     const tokenBody = new URLSearchParams({
       code,
       client_id: clientId,
@@ -71,7 +108,7 @@ export async function GET(request) {
       return new Response(null, {
         status: 302,
         headers: {
-          Location: `${origin}/?auth_notice=google_failed#auth`,
+          Location: `${origin}/?auth_notice=google_failed#entrar`,
           'Set-Cookie': clearStateCookie(isHttps),
         },
       });
@@ -88,7 +125,7 @@ export async function GET(request) {
       return new Response(null, {
         status: 302,
         headers: {
-          Location: `${origin}/?auth_notice=google_failed#auth`,
+          Location: `${origin}/?auth_notice=google_failed#entrar`,
           'Set-Cookie': clearStateCookie(isHttps),
         },
       });
@@ -107,7 +144,7 @@ export async function GET(request) {
       return new Response(null, {
         status: 302,
         headers: {
-          Location: `${origin}/?auth_notice=google_failed#auth`,
+          Location: `${origin}/?auth_notice=google_failed#entrar`,
           'Set-Cookie': clearStateCookie(isHttps),
         },
       });
@@ -116,7 +153,7 @@ export async function GET(request) {
     const sql = await getReadyDb();
     const now = Date.now();
 
-    let rows = await sql`
+    const rows = await sql`
       SELECT email, name, role, COALESCE(plan, 'essencial') AS plan, COALESCE(auth_provider, 'password') AS auth_provider
       FROM users
       WHERE google_id = ${googleId} OR email = ${email}
@@ -164,12 +201,12 @@ export async function GET(request) {
 
     return new Response(null, { status: 302, headers });
   } catch (err) {
-    console.error('[api/auth/google-callback]', err);
+    console.error('[api/google-auth]', err);
     metric('auth.google', 1, { outcome: 'error' });
     return new Response(null, {
       status: 302,
       headers: {
-        Location: `${origin}/?auth_notice=google_failed#auth`,
+        Location: `${origin}/?auth_notice=google_failed#entrar`,
         'Set-Cookie': clearStateCookie(isHttps),
       },
     });
