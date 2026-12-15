@@ -767,15 +767,16 @@ main {
 }
 .pricing-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 18px;
   align-items: stretch;
 }
 .pricing-card {
+  min-width: 0;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 24px;
+  padding: 22px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -798,17 +799,20 @@ main {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
 }
 .pricing-card-top h3 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 1.2rem;
+  font-size: 1.12rem;
 }
 .pricing-badge {
   padding: 4px 10px;
   border-radius: 999px;
   font-size: 0.72rem;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
   background: rgba(255, 255, 255, 0.08);
   color: #d6dcf0;
 }
@@ -820,11 +824,13 @@ main {
   display: flex;
   align-items: baseline;
   gap: 4px;
+  flex-wrap: nowrap;
 }
 .pricing-price strong {
   font-family: var(--font-display);
-  font-size: 2rem;
+  font-size: 1.75rem;
   line-height: 1;
+  white-space: nowrap;
 }
 .pricing-price span {
   color: var(--text-muted);
@@ -861,10 +867,11 @@ main {
   border-radius: 50%;
   background: var(--accent-3);
 }
-.plans-modal-box {
-  width: min(920px, 100%);
+.modal-box.plans-modal-box {
+  width: min(980px, 100%);
   max-height: 90dvh;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 .pricing-grid-modal {
   margin-bottom: 14px;
