@@ -110,6 +110,21 @@ export async function deleteRecapById(id) {
   });
 }
 
+export async function updateAccountProfile({ name, email }) {
+  const data = await apiRequest('/api/account', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'profile', name, email }),
+  });
+  return data.user;
+}
+
+export async function updateAccountPassword({ currentPassword, newPassword }) {
+  return apiRequest('/api/account', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'password', currentPassword, newPassword }),
+  });
+}
+
 export async function fetchAdminStats() {
   return apiRequest('/api/admin/stats');
 }

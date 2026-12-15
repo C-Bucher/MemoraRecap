@@ -59,7 +59,15 @@ export async function getAuthenticatedSession(request, sql) {
   if (!token) return null;
   const now = Date.now();
   const rows = await sql`
-    SELECT s.token, s.email, s.name, s.role, s.expires_at, COALESCE(u.plan, 'essencial') AS plan
+    SELECT
+      s.token,
+      s.email,
+      u.name,
+      u.role,
+      s.expires_at,
+      COALESCE(u.plan, 'essencial') AS plan,
+      COALESCE(u.auth_provider, 'password') AS auth_provider,
+      u.google_id
     FROM sessions s
     JOIN users u ON u.email = s.email
     WHERE s.token = ${token} AND s.expires_at > ${now}

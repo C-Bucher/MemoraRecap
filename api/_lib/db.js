@@ -44,6 +44,16 @@ async function initSchemaAndAdmin(sql) {
   `;
 
   await sql`
+    ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS google_id TEXT
+  `;
+
+  await sql`
+    ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS auth_provider TEXT NOT NULL DEFAULT 'password'
+  `;
+
+  await sql`
     UPDATE users
     SET plan = 'unlimited'
     WHERE role = 'admin' AND plan <> 'unlimited'
@@ -72,6 +82,32 @@ async function initSchemaAndAdmin(sql) {
     CREATE INDEX IF NOT EXISTS idx_recaps_owner_created
     ON recaps (owner_email, created_at DESC)
   `;
+
+  // Ensure email updates cascade cleanly to sessions and recaps
+  const fks = await sql`
+    SELECT conname, confupdtype
+    FROM pg_constraint
+    WHERE conname IN ('sessions_email_fkey', 'recaps_owner_email_fkey')
+  `;
+  for (const fk of fks) {
+    if (fk.confupdtype !== 'c') {
+      if (fk.conname === 'sessions_email_fkey') {
+        await sql`ALTER TABLE sessions DROP CONSTRAINT sessions_email_fkey`;
+        await sql`
+          ALTER TABLE sessions
+          ADD CONSTRAINT sessions_email_fkey
+          FOREIGN KEY (email) REFERENCES users(email) ON DELETE CASCADE ON UPDATE CASCADE
+        `;
+      } else if (fk.conname === 'recaps_owner_email_fkey') {
+        await sql`ALTER TABLE recaps DROP CONSTRAINT recaps_owner_email_fkey`;
+        await sql`
+          ALTER TABLE recaps
+          ADD CONSTRAINT recaps_owner_email_fkey
+          FOREIGN KEY (owner_email) REFERENCES users(email) ON DELETE CASCADE ON UPDATE CASCADE
+        `;
+      }
+    }
+  }
 
   await sql`
     ALTER TABLE recaps

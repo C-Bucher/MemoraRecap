@@ -13,6 +13,8 @@ import {
   saveRecap,
   getMyRecaps,
   deleteRecapById,
+  updateAccountProfile,
+  updateAccountPassword,
   fetchAdminStats,
   fetchAdminUsers,
   updateUserPlan,
@@ -34,7 +36,15 @@ const views = {
   home: document.getElementById('view-home'),
   auth: document.getElementById('view-auth'),
   dashboard: document.getElementById('view-dashboard'),
+  settings: document.getElementById('view-settings'),
   shared: document.getElementById('view-shared'),
+};
+
+const VIEW_HASHES = {
+  home: '#inicio',
+  auth: '#entrar',
+  dashboard: '#estudio',
+  settings: '#configuracoes',
 };
 
 const player = new RecapPlayer();
@@ -53,14 +63,23 @@ function showToast(message) {
   setTimeout(() => toast.remove(), 3600);
 }
 
-function showView(name) {
-  if (name === 'dashboard' && !currentUser) {
+function showView(name, updateHash = true) {
+  if ((name === 'dashboard' || name === 'settings') && !currentUser) {
     showAuthTab('login');
     name = 'auth';
+  }
+  if (name === 'auth' && currentUser) {
+    name = 'dashboard';
+  }
+  if (name === 'settings' && currentUser) {
+    populateSettingsView();
   }
   Object.entries(views).forEach(([k, el]) => {
     el.classList.toggle('active', k === name);
   });
+  if (updateHash && VIEW_HASHES[name] && window.location.hash !== VIEW_HASHES[name]) {
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${VIEW_HASHES[name]}`);
+  }
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -68,16 +87,20 @@ function updateNavForUser() {
   const guestEl = document.getElementById('nav-guest');
   const userEl = document.getElementById('nav-user');
   const nameEl = document.getElementById('user-display-name');
+  const homeNavBtn = document.getElementById('btn-nav-home');
 
   if (currentUser) {
     guestEl.classList.add('hidden');
     userEl.classList.remove('hidden');
+    homeNavBtn?.classList.add('hidden');
     nameEl.textContent = currentUser.name;
     updatePlanUI();
+    populateSettingsView();
     loadAdminPanel();
   } else {
     guestEl.classList.remove('hidden');
     userEl.classList.add('hidden');
+    homeNavBtn?.classList.remove('hidden');
     nameEl.textContent = '';
     savedRecapsCount = 0;
     document.getElementById('admin-panel').classList.add('hidden');
@@ -119,7 +142,187 @@ function updatePlanUI() {
   if (upgradeBtn) {
     upgradeBtn.textContent = plan.id === 'unlimited' ? 'Ver Planos' : 'Fazer Upgrade';
   }
+  updateSettingsBillingUI();
 }
+
+function updateSettingsBillingUI() {
+  if (!currentUser) return;
+  const plan = getEffectivePlan(currentUser);
+  const badge = document.getElementById('settings-plan-badge');
+  const nameEl = document.getElementById('settings-plan-name');
+  const priceEl = document.getElementById('settings-plan-price');
+  const recapEl = document.getElementById('settings-recap-usage');
+  const photoEl = document.getElementById('settings-photo-limit');
+  const payMethodEl = document.getElementById('settings-payment-method');
+  const billStatusEl = document.getElementById('settings-billing-status');
+
+  if (badge) {
+    badge.textContent = currentUser.role === 'admin' ? `${plan.name} (Admin)` : `Plano ${plan.name}`;
+    badge.dataset.plan = plan.id;
+  }
+  if (nameEl) nameEl.textContent = plan.name;
+  if (priceEl) priceEl.textContent = `${plan.price}${plan.period}`;
+  if (recapEl) {
+    recapEl.textContent =
+      plan.maxRecaps === null ? `${savedRecapsCount} / Ilimitado` : `${savedRecapsCount} / ${plan.maxRecaps}`;
+  }
+  if (photoEl) {
+    photoEl.textContent =
+      plan.maxPhotosPerRecap === null
+        ? 'Fotos ilimitadas por Recap'
+        : `Até ${plan.maxPhotosPerRecap} fotos por Recap`;
+  }
+  if (payMethodEl) {
+    payMethodEl.textContent =
+      plan.id === 'essencial'
+        ? 'Plano gratuito'
+        : currentUser.role === 'admin'
+          ? 'Cortesia administrativa'
+          : 'Assinatura ativa';
+  }
+  if (billStatusEl) {
+    billStatusEl.textContent =
+      plan.id === 'essencial'
+        ? 'Sem cobranças ativas'
+        : 'Checkout online (Pix/Cartão) pronto para ativação';
+  }
+}
+
+function setSettingsAlert(msg, type = 'error') {
+  const el = document.getElementById('settings-alert');
+  if (!el) return;
+  if (!msg) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+  el.className = `alert ${type}`;
+  el.textContent = msg;
+}
+
+function populateSettingsView() {
+  if (!currentUser) return;
+  setSettingsAlert('');
+  document.getElementById('settings-billing-note')?.classList.add('hidden');
+
+  const nameInput = document.getElementById('settings-name');
+  const emailInput = document.getElementById('settings-email');
+  const providerEl = document.getElementById('settings-provider-label');
+  const googleBtn = document.getElementById('btn-settings-google');
+  const curPwGroup = document.getElementById('settings-current-pw-group');
+
+  if (nameInput) nameInput.value = currentUser.name || '';
+  if (emailInput) emailInput.value = currentUser.email || '';
+
+  const isGoogleOnly = currentUser.authProvider === 'google';
+  const hasGoogle = Boolean(currentUser.hasGoogle || currentUser.authProvider === 'google' || currentUser.authProvider === 'both');
+
+  if (providerEl) {
+    providerEl.textContent =
+      currentUser.authProvider === 'both'
+        ? 'Google + E-mail e senha'
+        : isGoogleOnly
+          ? 'Conectado com Google'
+          : 'E-mail e senha';
+  }
+  if (googleBtn) {
+    googleBtn.textContent = hasGoogle ? 'Google conectado' : 'Conectar Google';
+    googleBtn.classList.toggle('is-connected', hasGoogle);
+  }
+  if (curPwGroup) {
+    curPwGroup.classList.toggle('hidden', isGoogleOnly);
+  }
+  updateSettingsBillingUI();
+}
+
+document.getElementById('settings-new-pw')?.addEventListener('input', (e) => {
+  const info = evaluatePasswordStrength(e.target.value);
+  const fill = document.getElementById('settings-pw-strength-fill');
+  const text = document.getElementById('settings-pw-strength-text');
+  if (fill) {
+    fill.style.width = `${info.pct}%`;
+    fill.style.backgroundColor = info.color;
+  }
+  if (text) text.textContent = info.label;
+});
+
+document.getElementById('form-settings-profile')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  setSettingsAlert('');
+  const name = sanitizeText(document.getElementById('settings-name').value, 60);
+  const email = document.getElementById('settings-email').value.trim().toLowerCase();
+
+  if (name.length < 2) {
+    setSettingsAlert('Informe seu nome (mínimo 2 caracteres).');
+    return;
+  }
+  if (!isValidEmail(email)) {
+    setSettingsAlert('Informe um e-mail válido.');
+    return;
+  }
+
+  try {
+    const updatedUser = await updateAccountProfile({ name, email });
+    currentUser = updatedUser;
+    updateNavForUser();
+    setSettingsAlert('Dados do perfil atualizados com sucesso.', 'success');
+    showToast('Perfil atualizado!');
+  } catch (err) {
+    setSettingsAlert(err.message || 'Erro ao atualizar perfil.');
+  }
+});
+
+document.getElementById('form-settings-password')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  setSettingsAlert('');
+  const currentPassword = document.getElementById('settings-current-pw').value;
+  const newPassword = document.getElementById('settings-new-pw').value;
+  const confirmPassword = document.getElementById('settings-confirm-pw').value;
+
+  const isGoogleOnly = currentUser?.authProvider === 'google';
+  if (!isGoogleOnly && !currentPassword) {
+    setSettingsAlert('Informe sua senha atual.');
+    return;
+  }
+  if (newPassword.length < 8) {
+    setSettingsAlert('A nova senha deve ter pelo menos 8 caracteres.');
+    return;
+  }
+  if (newPassword !== confirmPassword) {
+    setSettingsAlert('A confirmação da nova senha não coincide.');
+    return;
+  }
+
+  try {
+    const res = await updateAccountPassword({ currentPassword, newPassword });
+    if (res?.authProvider && currentUser) {
+      currentUser.authProvider = res.authProvider;
+    }
+    e.target.reset();
+    const fill = document.getElementById('settings-pw-strength-fill');
+    const text = document.getElementById('settings-pw-strength-text');
+    if (fill) fill.style.width = '0%';
+    if (text) text.textContent = 'Força da senha';
+    populateSettingsView();
+    setSettingsAlert('Senha atualizada com sucesso. Outras sessões foram desconectadas por segurança.', 'success');
+    showToast('Senha atualizada!');
+  } catch (err) {
+    setSettingsAlert(err.message || 'Não foi possível atualizar a senha.');
+  }
+});
+
+document.getElementById('btn-settings-change-plan')?.addEventListener('click', () => {
+  openPlansModal();
+});
+
+document.getElementById('btn-settings-payment')?.addEventListener('click', () => {
+  const note = document.getElementById('settings-billing-note');
+  if (note) {
+    note.textContent =
+      'O gerenciamento de cartão e Pix será liberado assim que o gateway de pagamento (Stripe ou Mercado Pago) for conectado à sua conta.';
+    note.classList.remove('hidden');
+  }
+});
 
 const plansModal = document.getElementById('plans-modal');
 const plansLimitAlert = document.getElementById('plans-limit-alert');
@@ -452,7 +655,7 @@ document.querySelectorAll('[data-nav]').forEach((el) => {
 
 document.getElementById('nav-brand').addEventListener('click', (e) => {
   e.preventDefault();
-  showView('home');
+  showView(currentUser ? 'dashboard' : 'home');
 });
 
 document.getElementById('btn-nav-login').addEventListener('click', () => {
@@ -1054,11 +1257,20 @@ function initCookieBanner() {
   });
 }
 
+window.addEventListener('hashchange', () => {
+  const h = window.location.hash;
+  if (h === '#configuracoes' && currentUser) showView('settings', false);
+  else if (h === '#estudio' && currentUser) showView('dashboard', false);
+  else if (h === '#entrar' && !currentUser) showView('auth', false);
+  else if (h === '#inicio' && !currentUser) showView('home', false);
+});
+
 (async function init() {
   initCookieBanner();
   renderPricingCards(document.getElementById('home-pricing-grid'));
   const params = new URLSearchParams(window.location.search);
   const sharedToken = params.get('r');
+  const authNotice = params.get('auth_notice');
 
   const user = await fetchCurrentUser();
   if (user) {
@@ -1069,5 +1281,32 @@ function initCookieBanner() {
 
   if (sharedToken) {
     await openSharedViewFromToken(sharedToken);
+    return;
+  }
+
+  if (authNotice) {
+    const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+    window.history.replaceState({}, '', cleanUrl);
+    if (!currentUser) {
+      showAuthTab('login');
+      showView('auth', false);
+      if (authNotice === 'google_unconfigured') {
+        setAuthAlert('Login com Google ainda precisa das chaves GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET na Vercel.');
+      } else {
+        setAuthAlert('Não foi possível concluir o login com o Google. Tente novamente.');
+      }
+      return;
+    }
+  }
+
+  if (currentUser) {
+    if (window.location.hash === '#configuracoes') {
+      showView('settings');
+    } else {
+      showView('dashboard');
+    }
+  } else if (window.location.hash === '#entrar' || window.location.hash === '#auth') {
+    showAuthTab('login');
+    showView('auth');
   }
 })();

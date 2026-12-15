@@ -402,6 +402,88 @@ try {
           continue
         }
 
+        if ($Path -eq "/api/auth/google" -and $Method -eq "GET") {
+          $Response.StatusCode = 302
+          $Response.Headers.Add("Location", "/?auth_notice=google_unconfigured#auth")
+          $Response.Close()
+          continue
+        }
+
+        if ($Path -eq "/api/account" -and $Method -eq "POST") {
+          $sess = Get-AuthenticatedUser $Request $db
+          if ($null -eq $sess) {
+            Send-Json $Response 401 @{ error = "Não autenticado." }
+            continue
+          }
+          $body = Read-JsonBody $Request
+          $action = [string]$body.action
+          if ($action -eq "profile") {
+            $newName = ([string]$body.name).Trim()
+            $newEmail = ([string]$body.email).Trim().ToLowerInvariant()
+            if ($newName.Length -lt 2 -or $newName.Length -gt 60) {
+              Send-Json $Response 400 @{ error = "Informe um nome válido (mínimo 2 caracteres)." }
+              continue
+            }
+            if ($newEmail -notmatch '^[^\s@]+@[^\s@]+\.[^\s@]{2,}$') {
+              Send-Json $Response 400 @{ error = "Informe um e-mail válido." }
+              continue
+            }
+            if ($newEmail -ne $sess.email) {
+              foreach ($u in $db.users) {
+                if ($u.email -eq $newEmail) {
+                  Send-Json $Response 409 @{ error = "Este e-mail já está em uso por outra conta." }
+                  continue
+                }
+              }
+            }
+            foreach ($u in $db.users) {
+              if ($u.email -eq $sess.email) {
+                $u.name = $newName
+                $u.email = $newEmail
+              }
+            }
+            foreach ($s in $db.sessions) {
+              if ($s.email -eq $sess.email) {
+                $s.name = $newName
+                $s.email = $newEmail
+              }
+            }
+            foreach ($r in $db.recaps) {
+              if ($r.ownerEmail -eq $sess.email) {
+                $r.ownerEmail = $newEmail
+              }
+            }
+            Save-Db $db
+            Send-Json $Response 200 @{ ok = $true; user = @{ name = $newName; email = $newEmail; role = $sess.role; plan = $sess.plan; limits = $sess.limits } }
+            continue
+          }
+          if ($action -eq "password") {
+            $curPw = [string]$body.currentPassword
+            $newPw = [string]$body.newPassword
+            if ($newPw.Length -lt 8) {
+              Send-Json $Response 400 @{ error = "A nova senha deve ter pelo menos 8 caracteres." }
+              continue
+            }
+            $uTarget = $null
+            foreach ($u in $db.users) {
+              if ($u.email -eq $sess.email) { $uTarget = $u; break }
+            }
+            $check = Hash-Password $curPw $uTarget.saltHex
+            if (-not (Compare-ConstantTime $check.hashHex $uTarget.hashHex)) {
+              Send-Json $Response 401 @{ error = "Senha atual incorreta." }
+              continue
+            }
+            $hashed = Hash-Password $newPw ""
+            $uTarget.saltHex = $hashed.saltHex
+            $uTarget.hashHex = $hashed.hashHex
+            Save-Db $db
+            Send-Json $Response 200 @{ ok = $true }
+            continue
+          }
+          Send-Json $Response 400 @{ error = "Ação inválida." }
+          continue
+        }
+
         if ($Path -eq "/api/me" -and $Method -eq "GET") {
           $sess = Get-AuthenticatedUser $Request $db
           if ($null -eq $sess) {

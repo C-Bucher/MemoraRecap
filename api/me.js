@@ -22,7 +22,10 @@ export async function GET(request) {
         role,
         plan: planCfg.id,
         limits: planCfg,
+        authProvider: sess.auth_provider || 'password',
+        hasGoogle: Boolean(sess.google_id),
       },
+      googleOAuthEnabled: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
     });
   } catch (err) {
     return handleRouteError(err, 'api/me');
