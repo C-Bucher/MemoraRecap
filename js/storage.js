@@ -110,3 +110,15 @@ export async function deleteRecapById(id) {
 export async function fetchAdminStats() {
   return apiRequest('/api/admin/stats');
 }
+
+export async function createShareLink(recapId) {
+  return apiRequest('/api/share', {
+    method: 'POST',
+    body: JSON.stringify({ recapId }),
+  });
+}
+
+export async function fetchSharedRecap(token) {
+  const data = await apiRequest(`/api/share?token=${encodeURIComponent(token)}`);
+  return data.recap || null;
+}

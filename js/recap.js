@@ -371,8 +371,13 @@ export class RecapPlayer {
     this.lightboxOpen = false;
     this.lightboxPhotos = [];
     this.lightboxIdx = 0;
+    this.onShare = null;
 
     this._bindEvents();
+  }
+
+  setShareHandler(fn) {
+    this.onShare = typeof fn === 'function' ? fn : null;
   }
 
   _bindEvents() {
@@ -987,10 +992,24 @@ export class RecapPlayer {
     box.appendChild(el('p', 'small', `Estilo: ${r.vibeLabel}`));
     s7.appendChild(box);
 
+    const actionsWrap = el('div', 'summary-actions');
+
     const dlBtn = el('button', 'btn btn-primary btn-full', 'Baixar Card do Recap (PNG)');
     dlBtn.type = 'button';
     dlBtn.addEventListener('click', () => downloadSummaryCard(r));
-    s7.appendChild(dlBtn);
+    actionsWrap.appendChild(dlBtn);
+
+    if (this.onShare && r.ownerEmail !== 'demo' && (r.id || r.shareToken)) {
+      const shareBtn = el('button', 'btn btn-glass btn-full', 'Compartilhar Recap');
+      shareBtn.type = 'button';
+      shareBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.onShare(r);
+      });
+      actionsWrap.appendChild(shareBtn);
+    }
+
+    s7.appendChild(actionsWrap);
     slides.push(s7);
 
     slides.forEach((s) => this.slidesWrap.appendChild(s));

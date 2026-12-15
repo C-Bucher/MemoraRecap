@@ -62,6 +62,17 @@ async function initSchemaAndAdmin(sql) {
   `;
 
   await sql`
+    ALTER TABLE recaps
+    ADD COLUMN IF NOT EXISTS share_token TEXT
+  `;
+
+  await sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_recaps_share_token
+    ON recaps (share_token)
+    WHERE share_token IS NOT NULL
+  `;
+
+  await sql`
     CREATE TABLE IF NOT EXISTS login_attempts (
       email TEXT PRIMARY KEY,
       attempts INTEGER NOT NULL DEFAULT 0,

@@ -1,4 +1,4 @@
-param(
+﻿param(
   [int]$Port = 8080
 )
 
@@ -478,6 +478,52 @@ try {
             totalRecaps = @($db.recaps).Count
             activeSessions = @($db.sessions | Where-Object { $_.expiresAt -gt $now }).Count
           }
+          continue
+        }
+
+        if ($Path -eq "/api/share" -and $Method -eq "POST") {
+          $sess = Get-AuthenticatedUser $Request $db
+          if ($null -eq $sess) {
+            Send-Json $Response 401 @{ error = "Não autenticado." }
+            continue
+          }
+          $body = Read-JsonBody $Request
+          $recapId = [string]$body.recapId
+          $target = $null
+          foreach ($r in $db.recaps) {
+            if ($r.id -eq $recapId -and $r.ownerEmail -eq $sess.email) { $target = $r; break }
+          }
+          if ($null -eq $target) {
+            Send-Json $Response 404 @{ error = "Recap não encontrado." }
+            continue
+          }
+          if (-not $target.shareToken) {
+            $tok = New-RandomHex 16
+            $target | Add-Member -NotePropertyName "shareToken" -NotePropertyValue $tok -Force
+            Save-Db $db
+          }
+          Send-Json $Response 200 @{ shareToken = $target.shareToken; sharePath = "/?r=$($target.shareToken)" }
+          continue
+        }
+
+        if ($Path -eq "/api/share" -and $Method -eq "GET") {
+          $tok = ([string]$Request.QueryString["token"]).Trim().ToLowerInvariant()
+          if ($tok -notmatch '^[a-f0-9]{16,64}$') {
+            Send-Json $Response 400 @{ error = "Link inválido." }
+            continue
+          }
+          $found = $null
+          foreach ($r in $db.recaps) {
+            if ($r.shareToken -eq $tok) { $found = $r; break }
+          }
+          if ($null -eq $found) {
+            Send-Json $Response 404 @{ error = "Recap não encontrado." }
+            continue
+          }
+          $copy = ($found | ConvertTo-Json -Depth 12 | ConvertFrom-Json)
+          $copy.PSObject.Properties.Remove("ownerEmail")
+          $copy | Add-Member -NotePropertyName "isSharedView" -NotePropertyValue $true -Force
+          Send-Json $Response 200 @{ recap = $copy }
           continue
         }
 

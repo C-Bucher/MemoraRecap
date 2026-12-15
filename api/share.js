@@ -1,0 +1,96 @@
+import { metric } from '@vercel/functions';
+import { getReadyDb } from './_lib/db.js';
+import { getAuthenticatedSession, newRandomHex } from './_lib/auth.js';
+import { handleRouteError, jsonResponse, parseJsonBody } from './_lib/http.js';
+
+function sanitizePublicRecap(payload, shareToken) {
+  if (!payload || typeof payload !== 'object') return null;
+  const { ownerEmail: _omit, ...rest } = payload;
+  return {
+    ...rest,
+    isSharedView: true,
+    shareToken,
+  };
+}
+
+export async function POST(request) {
+  const startedAt = performance.now();
+  try {
+    const sql = await getReadyDb();
+    const sess = await getAuthenticatedSession(request, sql);
+    if (!sess) {
+      return jsonResponse({ error: 'Não autenticado.' }, 401);
+    }
+
+    const body = await parseJsonBody(request);
+    const recapId = String(body?.recapId || '').trim();
+    if (!recapId) {
+      return jsonResponse({ error: 'ID do Recap ausente.' }, 400);
+    }
+
+    const rows = await sql`
+      SELECT id, share_token
+      FROM recaps
+      WHERE id = ${recapId} AND owner_email = ${sess.email}
+      LIMIT 1
+    `;
+    if (rows.length === 0) {
+      metric('recaps.share_created', 1, { outcome: 'not_found' });
+      return jsonResponse({ error: 'Recap não encontrado.' }, 404);
+    }
+
+    let shareToken = rows[0].share_token;
+    if (!shareToken) {
+      shareToken = newRandomHex(16);
+      await sql`
+        UPDATE recaps
+        SET share_token = ${shareToken}
+        WHERE id = ${recapId} AND owner_email = ${sess.email}
+      `;
+    }
+
+    metric('recaps.share_created', 1, { outcome: 'success' });
+    return jsonResponse({
+      shareToken,
+      sharePath: `/?r=${shareToken}`,
+    });
+  } catch (err) {
+    metric('recaps.share_created', 1, { outcome: 'error' });
+    return handleRouteError(err, 'api/share:POST');
+  } finally {
+    metric('recaps.share_created.duration_ms', performance.now() - startedAt);
+  }
+}
+
+export async function GET(request) {
+  const startedAt = performance.now();
+  try {
+    const reqUrl = new URL(request.url);
+    const token = (reqUrl.searchParams.get('token') || '').trim().toLowerCase();
+    if (!/^[a-f0-9]{16,64}$/.test(token)) {
+      metric('recaps.shared_view', 1, { outcome: 'invalid' });
+      return jsonResponse({ error: 'Link de compartilhamento inválido.' }, 400);
+    }
+
+    const sql = await getReadyDb();
+    const rows = await sql`
+      SELECT payload
+      FROM recaps
+      WHERE share_token = ${token}
+      LIMIT 1
+    `;
+    if (rows.length === 0) {
+      metric('recaps.shared_view', 1, { outcome: 'not_found' });
+      return jsonResponse({ error: 'Recap não encontrado ou indisponível.' }, 404);
+    }
+
+    const publicRecap = sanitizePublicRecap(rows[0].payload, token);
+    metric('recaps.shared_view', 1, { outcome: 'success' });
+    return jsonResponse({ recap: publicRecap });
+  } catch (err) {
+    metric('recaps.shared_view', 1, { outcome: 'error' });
+    return handleRouteError(err, 'api/share:GET');
+  } finally {
+    metric('recaps.shared_view.duration_ms', performance.now() - startedAt);
+  }
+}

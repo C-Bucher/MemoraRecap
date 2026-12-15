@@ -14,6 +14,8 @@ import {
   getMyRecaps,
   deleteRecapById,
   fetchAdminStats,
+  createShareLink,
+  fetchSharedRecap,
 } from './storage.js';
 import { analyzeAndOptimizePhoto } from './exif.js';
 import { parseMusicLink, resolveMusicLinkPreview } from './music.js';
@@ -28,12 +30,14 @@ const views = {
   home: document.getElementById('view-home'),
   auth: document.getElementById('view-auth'),
   dashboard: document.getElementById('view-dashboard'),
+  shared: document.getElementById('view-shared'),
 };
 
 const player = new RecapPlayer();
 let stagedPhotos = [];
 let customAudio = null;
 let currentUser = null;
+let activeSharedRecap = null;
 
 function showToast(message) {
   const container = document.getElementById('toast-container');
@@ -531,6 +535,147 @@ btnGenerateRecap.addEventListener('click', async () => {
   }
 });
 
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fallback below
+    }
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  return ok;
+}
+
+async function shareRecap(recap) {
+  if (!recap) return;
+  try {
+    let token = recap.shareToken || null;
+    if (!token && recap.id) {
+      const res = await createShareLink(recap.id);
+      token = res?.shareToken || null;
+      if (token) recap.shareToken = token;
+    }
+    if (!token) {
+      showToast('Salve o Recap antes de compartilhar.');
+      return;
+    }
+
+    const shareUrl = `${window.location.origin}/?r=${encodeURIComponent(token)}`;
+    const copied = await copyTextToClipboard(shareUrl);
+
+    if (navigator.share && /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) {
+      try {
+        await navigator.share({
+          title: `${recap.title} (${recap.year}) — Memora Recap`,
+          text: 'Veja o Recap que preparei para você:',
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // User canceled native share; fall back to copied toast
+      }
+    }
+
+    if (copied) {
+      showToast('Link de compartilhamento copiado! Envie para quem quiser assistir.');
+    } else {
+      window.prompt('Copie o link para compartilhar seu Recap:', shareUrl);
+    }
+  } catch (err) {
+    showToast(err.message || 'Não foi possível gerar o link de compartilhamento.');
+  }
+}
+
+player.setShareHandler((recap) => shareRecap(recap));
+
+document.getElementById('btn-shared-play')?.addEventListener('click', () => {
+  if (activeSharedRecap) {
+    player.open(activeSharedRecap);
+  }
+});
+
+document.getElementById('btn-shared-download')?.addEventListener('click', () => {
+  if (activeSharedRecap) {
+    downloadSummaryCard(activeSharedRecap);
+  }
+});
+
+document.getElementById('btn-shared-create')?.addEventListener('click', () => {
+  const cleanUrl = window.location.pathname;
+  window.history.replaceState({}, '', cleanUrl);
+  if (currentUser) {
+    showView('dashboard');
+  } else {
+    showView('home');
+  }
+});
+
+async function openSharedViewFromToken(token) {
+  const titleEl = document.getElementById('shared-title');
+  const metaEl = document.getElementById('shared-meta');
+  const badgeEl = document.getElementById('shared-badge');
+  const bgEl = document.getElementById('shared-bg');
+  const thumbWrap = document.getElementById('shared-thumb');
+  const thumbImg = document.getElementById('shared-thumb-img');
+  const actionsEl = document.getElementById('shared-actions');
+  const errorEl = document.getElementById('shared-error');
+
+  titleEl.textContent = 'Carregando Recap...';
+  metaEl.textContent = '';
+  errorEl.classList.add('hidden');
+  thumbWrap.classList.add('hidden');
+  actionsEl.classList.add('hidden');
+  showView('shared');
+
+  try {
+    const recap = await fetchSharedRecap(token);
+    if (!recap) {
+      throw new Error('Recap não encontrado.');
+    }
+    activeSharedRecap = recap;
+    badgeEl.textContent = `RETROSPECTIVA ${recap.year}`;
+    titleEl.textContent = recap.title;
+    metaEl.textContent = `${recap.totalPhotos} foto${recap.totalPhotos > 1 ? 's' : ''} • ${recap.vibeLabel}`;
+
+    const cover = recap.themePhoto || recap.bestPhotos?.[0] || recap.photos?.[0];
+    if (cover?.dataUrl) {
+      bgEl.style.backgroundImage = `url("${cover.dataUrl}")`;
+      thumbImg.src = cover.dataUrl;
+      thumbImg.style.objectPosition = `${cover.focalX ?? 50}% ${cover.focalY ?? 30}%`;
+      thumbWrap.classList.remove('hidden');
+    }
+    document.getElementById('btn-shared-play').classList.remove('hidden');
+    document.getElementById('btn-shared-download').classList.remove('hidden');
+    actionsEl.classList.remove('hidden');
+  } catch (err) {
+    activeSharedRecap = null;
+    titleEl.textContent = 'Recap indisponível';
+    metaEl.textContent = '';
+    errorEl.textContent = err.message || 'Este link de compartilhamento não existe ou foi removido.';
+    errorEl.classList.remove('hidden');
+    document.getElementById('btn-shared-play').classList.remove('hidden');
+    document.getElementById('btn-shared-download').classList.remove('hidden');
+    actionsEl.classList.remove('hidden');
+    document.getElementById('btn-shared-play').classList.add('hidden');
+    document.getElementById('btn-shared-download').classList.add('hidden');
+  }
+}
+
 async function loadSavedRecaps() {
   if (!currentUser) return;
   const listEl = document.getElementById('saved-recaps-list');
@@ -573,6 +718,12 @@ async function loadSavedRecaps() {
     btnPlay.textContent = 'Assistir';
     btnPlay.addEventListener('click', () => player.open(r));
 
+    const btnShare = document.createElement('button');
+    btnShare.type = 'button';
+    btnShare.className = 'btn btn-glass btn-sm';
+    btnShare.textContent = 'Compartilhar';
+    btnShare.addEventListener('click', () => shareRecap(r));
+
     const btnCard = document.createElement('button');
     btnCard.type = 'button';
     btnCard.className = 'btn btn-glass btn-sm';
@@ -590,6 +741,7 @@ async function loadSavedRecaps() {
     });
 
     actions.appendChild(btnPlay);
+    actions.appendChild(btnShare);
     actions.appendChild(btnCard);
     actions.appendChild(btnDel);
 
@@ -614,10 +766,17 @@ function initCookieBanner() {
 
 (async function init() {
   initCookieBanner();
+  const params = new URLSearchParams(window.location.search);
+  const sharedToken = params.get('r');
+
   const user = await fetchCurrentUser();
   if (user) {
     currentUser = user;
     updateNavForUser();
     await loadSavedRecaps();
+  }
+
+  if (sharedToken) {
+    await openSharedViewFromToken(sharedToken);
   }
 })();
