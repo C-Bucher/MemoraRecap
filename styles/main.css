@@ -23,11 +23,22 @@
   box-sizing: border-box;
   scrollbar-width: none;
   -ms-overflow-style: none;
+  -webkit-tap-highlight-color: transparent;
 }
 *::-webkit-scrollbar {
   display: none;
   width: 0;
   height: 0;
+}
+
+button, a, [role="button"], .recap-stage, .recap-zoomable {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+.recap-stage:focus:not(:focus-visible) {
+  outline: none;
 }
 
 html, body {
@@ -1008,12 +1019,16 @@ main {
   align-items: center;
   justify-content: center;
   padding: 16px;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .recap-stage {
   position: relative;
   width: min(440px, 100%);
-  height: min(780px, 94vh);
+  height: min(780px, 94dvh);
   border-radius: 28px;
   overflow: hidden;
   background: #121024;
@@ -1021,6 +1036,7 @@ main {
   box-shadow: 0 30px 90px rgba(0,0,0,0.8);
   display: flex;
   flex-direction: column;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .recap-progress-row {
@@ -1139,10 +1155,13 @@ main {
   flex-direction: column;
   justify-content: center;
   opacity: 0;
-  transform: scale(0.97);
+  transform: scale(0.98);
   pointer-events: none;
-  transition: opacity 0.4s ease, transform 0.4s ease;
+  will-change: opacity, transform;
+  transition: opacity 0.28s ease, transform 0.28s ease;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 .recap-slide.active {
   opacity: 1;
@@ -1565,6 +1584,10 @@ main {
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
 }
 
+.recap-zoomable:active {
+  transform: scale(0.985);
+}
+
 /* Photo Lightbox */
 .recap-lightbox {
   position: fixed;
@@ -1576,6 +1599,10 @@ main {
   align-items: center;
   justify-content: center;
   padding: 28px 56px;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .lightbox-figure {
   margin: 0;
