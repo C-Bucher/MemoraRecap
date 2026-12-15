@@ -166,15 +166,17 @@ export function createDemoRecap() {
     },
   ];
 
-  return buildRecapData({
+  const demo = buildRecapData({
     title: 'Nosso 2026 (Demonstração)',
     year: 2026,
-    category: 'couple',
-    vibeId: 'romantic',
+    category: 'travel',
+    vibeId: 'summer',
     photos: demoPhotos,
     ownerEmail: 'demo',
     closingMessage: 'Cada momento ao seu lado fez esse ano valer a pena.',
   });
+  demo.autoPlayVibe = true;
+  return demo;
 }
 
 function applySmartPhotoFit(img, photo, containerEl = null) {
@@ -370,16 +372,16 @@ export async function downloadSummaryCard(recap) {
   });
 
   const track = recap.tracks?.[0];
+  const chosenTrackLabel =
+    recap.customAudio?.name ||
+    recap.musicLink?.resolvedTitle ||
+    (track ? `${track.title} — ${track.artist}` : recap.vibeLabel);
   ctx.fillStyle = '#9ba3bc';
   ctx.font = 'bold 24px sans-serif';
-  ctx.fillText('TRILHA SONORA QUE COMBINA', 72, 1180);
+  ctx.fillText('TRILHA SONORA', 72, 1180);
   ctx.fillStyle = '#82f7d8';
   ctx.font = 'bold 36px sans-serif';
-  ctx.fillText(
-    track ? `${track.title} — ${track.artist}` : recap.vibeLabel,
-    72,
-    1235
-  );
+  ctx.fillText(chosenTrackLabel, 72, 1235, 936);
 
   if (quoteLines.length > 0) {
     ctx.fillStyle = 'rgba(255,255,255,0.07)';
@@ -699,11 +701,14 @@ export class RecapPlayer {
     this.music.setVibe(vibe, recap.customAudio || null);
     this._clearEmbed();
 
+    this.music.stop();
     if (recap.musicLink?.previewUrl) {
       this.music.playDirectUrl(recap.musicLink.previewUrl);
     } else if (recap.musicLink?.provider === 'youtube' && recap.musicLink.embedUrl) {
       this._renderBgEmbed(recap.musicLink, vol);
-    } else {
+    } else if (recap.customAudio?.url) {
+      this.music.start();
+    } else if (recap.autoPlayVibe) {
       this.music.start();
     }
 
@@ -1117,22 +1122,56 @@ export class RecapPlayer {
 
     // Slide 6: Soundtrack
     const s6 = el('div', 'recap-slide slide-theme-music');
-    s6.appendChild(el('div', 'slide-kicker', 'TRILHA SONORA'));
+    s6.appendChild(el('div', 'slide-kicker', 'MÚSICAS RECOMENDADAS'));
     s6.appendChild(el('h2', 'slide-big-title', r.vibeLabel));
     s6.appendChild(el('p', 'slide-desc', r.vibeDescription));
     const trackList = el('div', 'track-list');
+    let activePreviewBtn = null;
     r.tracks.forEach((t) => {
       const tc = el('div', 'track-card');
       const left = el('div');
       left.appendChild(el('strong', '', t.title));
       left.appendChild(el('small', '', `${t.artist} • ${t.mood}`));
       tc.appendChild(left);
+
+      const right = el('div', 'track-card-actions');
+      const prevBtn = el('button', 'track-preview-btn', 'Ouvir');
+      prevBtn.type = 'button';
+      prevBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (activePreviewBtn === prevBtn) {
+          this.music.stop();
+          prevBtn.textContent = 'Ouvir';
+          prevBtn.classList.remove('playing');
+          activePreviewBtn = null;
+          return;
+        }
+        if (activePreviewBtn) {
+          activePreviewBtn.textContent = 'Ouvir';
+          activePreviewBtn.classList.remove('playing');
+        }
+        this._clearEmbed();
+        prevBtn.textContent = '...';
+        const ok = await this.music.playQuery(t.query || `${t.title} ${t.artist}`);
+        if (ok) {
+          prevBtn.textContent = 'Parar';
+          prevBtn.classList.add('playing');
+          activePreviewBtn = prevBtn;
+        } else {
+          prevBtn.textContent = 'Ouvir';
+          activePreviewBtn = null;
+        }
+      });
+      right.appendChild(prevBtn);
+
       const q = encodeURIComponent(`${t.title} ${t.artist}`);
-      const link = el('a', '', 'Ouvir completa');
+      const link = el('a', '', 'Spotify');
       link.href = `https://open.spotify.com/search/${q}`;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      tc.appendChild(link);
+      right.appendChild(link);
+
+      tc.appendChild(right);
       trackList.appendChild(tc);
     });
     s6.appendChild(trackList);

@@ -202,6 +202,19 @@ export class RealMusicPlayer {
     return true;
   }
 
+  async playQuery(query) {
+    if (!query) return false;
+    const cached = previewCache.get(query);
+    if (cached) {
+      this._playSrc(cached);
+      return true;
+    }
+    const url = await fetchPreviewUrl(query);
+    if (!url) return false;
+    this._playSrc(url);
+    return true;
+  }
+
   start() {
     if (this.customAudioUrl) {
       this._playSrc(this.customAudioUrl);
