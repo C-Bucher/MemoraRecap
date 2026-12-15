@@ -744,6 +744,7 @@ main {
   grid-template-columns: 1fr 140px;
   gap: 14px;
 }
+.form-row-equal,
 .form-row:nth-of-type(2) {
   grid-template-columns: 1fr 1fr;
 }
@@ -1864,7 +1865,7 @@ main {
 }
 
 @media (max-width: 560px) {
-  .form-row, .form-row:nth-of-type(2) {
+  .form-row, .form-row-equal, .form-row:nth-of-type(2) {
     grid-template-columns: 1fr;
   }
   .nav-link[data-nav="home"] {

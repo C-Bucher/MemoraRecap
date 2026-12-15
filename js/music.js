@@ -111,17 +111,52 @@ export function detectBestVibe(selectedVibe, category, photos) {
   if (selectedVibe && selectedVibe !== 'auto' && VIBES[selectedVibe]) {
     return VIBES[selectedVibe];
   }
-  if (category === 'couple') return VIBES.romantic;
-  if (category === 'friends') return VIBES.party;
-  if (category === 'travel') return VIBES.summer;
+
+  const scores = { romantic: 0, summer: 0, nostalgic: 0, party: 0 };
+
+  // Category baseline signal
+  if (category === 'couple') scores.romantic += 2.2;
+  else if (category === 'travel') scores.summer += 2.2;
+  else if (category === 'friends') scores.party += 2.2;
+  else if (category === 'family') scores.nostalgic += 1.8;
+  else scores.nostalgic += 0.8;
 
   if (photos && photos.length > 0) {
-    const avgSat = photos.reduce((s, p) => s + (p.avgSat || 0.4), 0) / photos.length;
-    const avgLum = photos.reduce((s, p) => s + (p.avgLum || 0.5), 0) / photos.length;
-    if (avgLum > 0.56 && avgSat > 0.36) return VIBES.summer;
-    if (avgLum < 0.42) return VIBES.nostalgic;
+    const avgSat = photos.reduce((s, p) => s + (p.avgSat ?? 0.35), 0) / photos.length;
+    const avgLum = photos.reduce((s, p) => s + (p.avgLum ?? 0.5), 0) / photos.length;
+
+    // Photo lighting & color saturation cues
+    if (avgLum > 0.56 && avgSat > 0.34) scores.summer += 2.5;
+    else if (avgLum > 0.52 && avgSat <= 0.34) scores.romantic += 1.4;
+    else if (avgLum < 0.38 && avgSat > 0.35) scores.party += 2.4;
+    else if (avgLum < 0.44) scores.nostalgic += 2.3;
+    else scores.romantic += 1.2;
+
+    // Location & event cues extracted from photo metadata / user labels
+    const locBlob = photos.map((p) => (p.location || '').toLowerCase()).join(' ');
+    if (/(praia|litoral|mar|ilha|piscina|bahia|rio|búzios|buzios|ubatuba|noronha|fortaleza|maceió|maceio|natal|porto de galinhas|florian)/.test(locBlob)) {
+      scores.summer += 2.6;
+    }
+    if (/(festa|show|balada|festival|bar|formatura|aniversário|aniversario|carnaval)/.test(locBlob)) {
+      scores.party += 2.6;
+    }
+    if (/(casamento|jantar|pôr do sol|por do sol|gramado|campos do jordão|campos do jordao|paris|roma)/.test(locBlob)) {
+      scores.romantic += 2.2;
+    }
+    if (/(serra|museu|parque|café|cafe|casa|família|familia|viagem|trilha|galeria|sesi)/.test(locBlob)) {
+      scores.nostalgic += 1.8;
+    }
   }
-  return VIBES.romantic;
+
+  let bestId = 'romantic';
+  let bestScore = -1;
+  for (const [id, val] of Object.entries(scores)) {
+    if (val > bestScore) {
+      bestScore = val;
+      bestId = id;
+    }
+  }
+  return VIBES[bestId];
 }
 
 async function fetchPreviewUrl(query) {

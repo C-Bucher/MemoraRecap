@@ -261,7 +261,7 @@
               </div>
             </div>
 
-            <div class="form-row">
+            <div class="form-row form-row-equal">
               <div class="form-group">
                 <label for="recap-category">Categoria</label>
                 <select id="recap-category">
@@ -273,31 +273,20 @@
                 </select>
               </div>
               <div class="form-group">
-                <label for="recap-vibe">Estilo Musical</label>
-                <select id="recap-vibe">
-                  <option value="auto">Automático (pelo tema e fotos)</option>
-                  <option value="romantic">Romântico e Acústico</option>
-                  <option value="summer">Verão, Praia e Estrada</option>
-                  <option value="nostalgic">Nostálgico e Indie</option>
-                  <option value="party">Energia e Festa</option>
-                </select>
+                <label for="recap-default-location">Local principal (se as fotos não tiverem GPS)</label>
+                <input type="text" id="recap-default-location" maxlength="60" placeholder="Ex: Rio de Janeiro, Gramado, São Paulo..." />
               </div>
             </div>
 
-            <div class="form-row">
+            <div class="form-row form-row-equal">
               <div class="form-group">
-                <label for="recap-default-location">Local principal (se as fotos não tiverem GPS)</label>
-                <input type="text" id="recap-default-location" maxlength="60" placeholder="Ex: Rio de Janeiro, Gramado, São Paulo..." />
+                <label for="recap-music-link">Link do YouTube ou Spotify (opcional)</label>
+                <input type="url" id="recap-music-link" maxlength="300" placeholder="https://open.spotify.com/track/... ou https://youtu.be/..." />
               </div>
               <div class="form-group">
                 <label for="recap-audio-input">Música própria (opcional, MP3/M4A)</label>
                 <input type="file" id="recap-audio-input" accept="audio/mpeg,audio/mp4,audio/wav,audio/ogg" />
               </div>
-            </div>
-
-            <div class="form-group">
-              <label for="recap-music-link">Link do YouTube ou Spotify (opcional)</label>
-              <input type="url" id="recap-music-link" maxlength="300" placeholder="https://open.spotify.com/track/... ou https://youtu.be/..." />
             </div>
 
             <div class="form-group">
