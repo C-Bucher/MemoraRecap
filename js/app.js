@@ -478,7 +478,14 @@ const btnGenerateRecap = document.getElementById('btn-generate-recap');
 btnGenerateRecap.addEventListener('click', async () => {
   if (!currentUser || stagedPhotos.length === 0) return;
 
-  const title = sanitizeText(document.getElementById('recap-title').value, 60) || 'Nosso Ano Juntos';
+  const titleInput = document.getElementById('recap-title');
+  const title = sanitizeText(titleInput.value, 60);
+  if (title.length < 2) {
+    showToast('Informe um título para o seu Recap.');
+    titleInput.focus();
+    titleInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
   const year = Number(document.getElementById('recap-year').value) || 2026;
   const category = 'auto';
   const vibeId = 'auto';
