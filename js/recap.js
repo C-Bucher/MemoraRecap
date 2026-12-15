@@ -78,6 +78,8 @@ export function buildRecapData({ title, year, category, vibeId, photos, ownerEma
     topMonthCount: monthCounts[topMonthIdx],
     topLocations,
     topPalette: topPalette.length ? topPalette : ['#ff4d8d', '#7c3aed', '#06d6a0', '#ffb703'],
+    firstPhoto: sorted[0] || null,
+    lastPhoto: sorted.length > 1 ? sorted[sorted.length - 1] : null,
     bestPhotos,
     photos: sorted,
     createdAt: Date.now(),
@@ -194,6 +196,15 @@ function applySmartPhotoFit(img, photo, containerEl = null) {
       });
     }
   }
+}
+
+function formatMilestoneDate(ts) {
+  if (!ts) return 'Início do ano';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return 'Início do ano';
+  const day = d.getDate();
+  const month = MONTH_NAMES[d.getMonth()]?.toLowerCase() || '';
+  return `${day} de ${month}`;
 }
 
 function el(tag, className, text) {
@@ -763,6 +774,55 @@ export class RecapPlayer {
     }
     slides.push(s1);
 
+    // Chronological endpoints (computed with fallback for previously saved Recaps)
+    const chronological = [...(r.photos || [])].sort(
+      (a, b) => (a.timestamp || 0) - (b.timestamp || 0)
+    );
+    const firstPhoto = r.firstPhoto || chronological[0] || null;
+    const lastPhoto =
+      r.lastPhoto || (chronological.length > 1 ? chronological[chronological.length - 1] : null);
+
+    // Slide 1b: First Photo of the Year
+    if (firstPhoto?.dataUrl) {
+      const sFirst = el('div', 'recap-slide slide-theme-first');
+      sFirst.appendChild(el('div', 'slide-kicker', 'PRIMEIRA FOTO DO ANO'));
+      sFirst.appendChild(el('h2', 'slide-big-title', formatMilestoneDate(firstPhoto.timestamp)));
+      sFirst.appendChild(
+        el(
+          'p',
+          'slide-desc',
+          `Onde tudo começou em ${r.year}. O primeiro registro guardado nessa retrospectiva.`
+        )
+      );
+
+      const frame = el('div', 'milestone-photo-frame recap-zoomable');
+      frame.title = 'Clique para ampliar';
+      const img = document.createElement('img');
+      img.src = firstPhoto.dataUrl;
+      img.alt = firstPhoto.location || 'Primeira foto do ano';
+      applySmartPhotoFit(img, firstPhoto, frame);
+      frame.appendChild(img);
+
+      const capParts = [];
+      if (firstPhoto.location && firstPhoto.location !== 'Local não informado') {
+        capParts.push(firstPhoto.location);
+      }
+      if (firstPhoto.timestamp) {
+        const d = new Date(firstPhoto.timestamp);
+        if (!Number.isNaN(d.getTime())) capParts.push(d.toLocaleDateString('pt-BR'));
+      }
+      if (capParts.length) {
+        frame.appendChild(el('div', 'milestone-photo-caption', capParts.join(' • ')));
+      }
+
+      frame.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openPhotoLightbox(firstPhoto, chronological);
+      });
+      sFirst.appendChild(frame);
+      slides.push(sFirst);
+    }
+
     // Slide 2: Numbers
     const s2 = el('div', 'recap-slide slide-theme-numbers');
     s2.appendChild(el('div', 'slide-kicker', 'SEU ANO EM NÚMEROS'));
@@ -943,6 +1003,52 @@ export class RecapPlayer {
       });
       sGal.appendChild(galGrid);
       slides.push(sGal);
+    }
+
+    // Slide 5c: Last Photo of the Year
+    if (lastPhoto?.dataUrl) {
+      const sLast = el('div', 'recap-slide slide-theme-last');
+      sLast.appendChild(el('div', 'slide-kicker', 'ÚLTIMA FOTO DO ANO'));
+      sLast.appendChild(el('h2', 'slide-big-title', formatMilestoneDate(lastPhoto.timestamp)));
+
+      const diffDays =
+        firstPhoto?.timestamp && lastPhoto?.timestamp
+          ? Math.round(Math.abs(lastPhoto.timestamp - firstPhoto.timestamp) / (1000 * 60 * 60 * 24))
+          : 0;
+      const lastDesc =
+        diffDays >= 2
+          ? `${diffDays} dias depois da primeira foto — o registro mais recente desse capítulo.`
+          : diffDays === 1
+            ? '1 dia depois da primeira foto — o registro mais recente desse capítulo.'
+            : 'O registro mais recente para fechar essa retrospectiva.';
+      sLast.appendChild(el('p', 'slide-desc', lastDesc));
+
+      const frame = el('div', 'milestone-photo-frame recap-zoomable');
+      frame.title = 'Clique para ampliar';
+      const img = document.createElement('img');
+      img.src = lastPhoto.dataUrl;
+      img.alt = lastPhoto.location || 'Última foto do ano';
+      applySmartPhotoFit(img, lastPhoto, frame);
+      frame.appendChild(img);
+
+      const capParts = [];
+      if (lastPhoto.location && lastPhoto.location !== 'Local não informado') {
+        capParts.push(lastPhoto.location);
+      }
+      if (lastPhoto.timestamp) {
+        const d = new Date(lastPhoto.timestamp);
+        if (!Number.isNaN(d.getTime())) capParts.push(d.toLocaleDateString('pt-BR'));
+      }
+      if (capParts.length) {
+        frame.appendChild(el('div', 'milestone-photo-caption', capParts.join(' • ')));
+      }
+
+      frame.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openPhotoLightbox(lastPhoto, chronological);
+      });
+      sLast.appendChild(frame);
+      slides.push(sLast);
     }
 
     // Slide 6: Soundtrack
