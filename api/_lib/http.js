@@ -51,6 +51,43 @@ export function buildSessionCookie(token, request, maxAge = 43200) {
   return parts.join('; ');
 }
 
+export function getClientIp(request) {
+  const realIp = request.headers.get('x-real-ip');
+  if (realIp) return realIp.trim();
+  const xff = request.headers.get('x-forwarded-for');
+  if (xff) return xff.split(',')[0].trim();
+  return 'unknown';
+}
+
+export function verifySameOrigin(request) {
+  const secFetchSite = (request.headers.get('sec-fetch-site') || '').toLowerCase();
+  if (secFetchSite === 'cross-site') {
+    return jsonResponse({ error: 'Origem da requisição não autorizada.' }, 403);
+  }
+  const origin = request.headers.get('origin');
+  if (!origin) return null;
+
+  const host = (
+    request.headers.get('x-forwarded-host') ||
+    request.headers.get('host') ||
+    ''
+  )
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+
+  if (!host) return null;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    if (originHost !== host) {
+      return jsonResponse({ error: 'Origem da requisição não autorizada.' }, 403);
+    }
+  } catch {
+    return jsonResponse({ error: 'Origem inválida.' }, 403);
+  }
+  return null;
+}
+
 export function handleRouteError(err, routeName) {
   console.error(`[${routeName}]`, err);
   if (err?.code === 'DB_NOT_CONFIGURED') {

@@ -6,11 +6,15 @@ import {
   handleRouteError,
   jsonResponse,
   parseJsonBody,
+  verifySameOrigin,
 } from './_lib/http.js';
 
 export async function POST(request) {
   const startedAt = performance.now();
   try {
+    const originErr = verifySameOrigin(request);
+    if (originErr) return originErr;
+
     const body = await parseJsonBody(request);
     const email = String(body?.email || '').trim().toLowerCase();
     const password = String(body?.password || '');

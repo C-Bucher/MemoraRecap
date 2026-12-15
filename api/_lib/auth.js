@@ -2,8 +2,32 @@
  * Cryptographic password hashing (PBKDF2-SHA256) and session lookup helpers.
  */
 
-import { pbkdf2Sync, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, pbkdf2Sync, randomBytes, timingSafeEqual } from 'node:crypto';
 import { getCookie } from './http.js';
+
+export function hashKey(val) {
+  return createHash('sha256').update(String(val || '')).digest('hex').slice(0, 32);
+}
+
+export async function checkRateLimit(sql, bucketKey, maxHits, windowMs) {
+  const now = Date.now();
+  const resetAt = now + windowMs;
+  const rows = await sql`
+    INSERT INTO rate_limits (bucket_key, count, reset_at)
+    VALUES (${bucketKey}, 1, ${resetAt})
+    ON CONFLICT (bucket_key) DO UPDATE
+    SET
+      count = CASE WHEN rate_limits.reset_at <= ${now} THEN 1 ELSE rate_limits.count + 1 END,
+      reset_at = CASE WHEN rate_limits.reset_at <= ${now} THEN ${resetAt} ELSE rate_limits.reset_at END
+    RETURNING count, reset_at
+  `;
+  const row = rows[0];
+  const count = Number(row?.count || 1);
+  const currentReset = Number(row?.reset_at || resetAt);
+  const allowed = count <= maxHits;
+  const retryAfterSec = Math.max(1, Math.ceil((currentReset - now) / 1000));
+  return { allowed, count, retryAfterSec };
+}
 
 export function newRandomHex(numBytes = 32) {
   return randomBytes(numBytes).toString('hex');

@@ -81,6 +81,14 @@ async function initSchemaAndAdmin(sql) {
   `;
 
   await sql`
+    CREATE TABLE IF NOT EXISTS rate_limits (
+      bucket_key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL DEFAULT 0,
+      reset_at BIGINT NOT NULL
+    )
+  `;
+
+  await sql`
     CREATE TABLE IF NOT EXISTS geo_cache (
       coord_key TEXT PRIMARY KEY,
       location TEXT NOT NULL,

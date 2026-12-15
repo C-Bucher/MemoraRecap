@@ -527,6 +527,24 @@ try {
           continue
         }
 
+        if ($Path -eq "/api/share" -and $Method -eq "DELETE") {
+          $sess = Get-AuthenticatedUser $Request $db
+          if ($null -eq $sess) {
+            Send-Json $Response 401 @{ error = "Não autenticado." }
+            continue
+          }
+          $recapId = [string]$Request.QueryString["recapId"]
+          foreach ($r in $db.recaps) {
+            if ($r.id -eq $recapId -and $r.ownerEmail -eq $sess.email) {
+              $r.PSObject.Properties.Remove("shareToken")
+              Save-Db $db
+              break
+            }
+          }
+          Send-Json $Response 200 @{ ok = $true }
+          continue
+        }
+
         if ($Path -eq "/api/recaps" -and $Method -eq "GET") {
           $sess = Get-AuthenticatedUser $Request $db
           if ($null -eq $sess) {

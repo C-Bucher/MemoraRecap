@@ -15,6 +15,7 @@ import {
   deleteRecapById,
   fetchAdminStats,
   createShareLink,
+  revokeShareLink,
   fetchSharedRecap,
 } from './storage.js';
 import { analyzeAndOptimizePhoto } from './exif.js';
@@ -568,7 +569,10 @@ async function shareRecap(recap) {
     if (!token && recap.id) {
       const res = await createShareLink(recap.id);
       token = res?.shareToken || null;
-      if (token) recap.shareToken = token;
+      if (token) {
+        recap.shareToken = token;
+        if (currentUser) loadSavedRecaps();
+      }
     }
     if (!token) {
       showToast('Salve o Recap antes de compartilhar.');
@@ -704,7 +708,7 @@ async function loadSavedRecaps() {
     h4.textContent = `${r.title} (${r.year})`;
     const meta = document.createElement('div');
     meta.className = 'saved-card-meta';
-    meta.textContent = `${r.totalPhotos} fotos • ${r.vibeLabel}`;
+    meta.textContent = `${r.totalPhotos} fotos • ${r.vibeLabel}${r.shareToken ? ' • Link público ativo' : ''}`;
     info.appendChild(h4);
     info.appendChild(meta);
     top.appendChild(info);
@@ -721,7 +725,7 @@ async function loadSavedRecaps() {
     const btnShare = document.createElement('button');
     btnShare.type = 'button';
     btnShare.className = 'btn btn-glass btn-sm';
-    btnShare.textContent = 'Compartilhar';
+    btnShare.textContent = r.shareToken ? 'Copiar link' : 'Compartilhar';
     btnShare.addEventListener('click', () => shareRecap(r));
 
     const btnCard = document.createElement('button');
@@ -742,6 +746,22 @@ async function loadSavedRecaps() {
 
     actions.appendChild(btnPlay);
     actions.appendChild(btnShare);
+    if (r.shareToken) {
+      const btnRevoke = document.createElement('button');
+      btnRevoke.type = 'button';
+      btnRevoke.className = 'btn btn-outline-sm';
+      btnRevoke.textContent = 'Desativar link';
+      btnRevoke.addEventListener('click', async () => {
+        try {
+          await revokeShareLink(r.id);
+          await loadSavedRecaps();
+          showToast('Link de compartilhamento desativado.');
+        } catch (err) {
+          showToast(err.message || 'Não foi possível desativar o link.');
+        }
+      });
+      actions.appendChild(btnRevoke);
+    }
     actions.appendChild(btnCard);
     actions.appendChild(btnDel);
 

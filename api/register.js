@@ -1,16 +1,21 @@
 import { metric } from '@vercel/functions';
 import { getReadyDb } from './_lib/db.js';
-import { hashPassword, newRandomHex } from './_lib/auth.js';
+import { checkRateLimit, hashKey, hashPassword, newRandomHex } from './_lib/auth.js';
 import {
   buildSessionCookie,
+  getClientIp,
   handleRouteError,
   jsonResponse,
   parseJsonBody,
+  verifySameOrigin,
 } from './_lib/http.js';
 
 export async function POST(request) {
   const startedAt = performance.now();
   try {
+    const originErr = verifySameOrigin(request);
+    if (originErr) return originErr;
+
     const body = await parseJsonBody(request);
     const name = String(body?.name || '').trim();
     const email = String(body?.email || '').trim().toLowerCase();
@@ -30,6 +35,16 @@ export async function POST(request) {
     }
 
     const sql = await getReadyDb();
+
+    const ipHash = hashKey(getClientIp(request));
+    const rl = await checkRateLimit(sql, `reg:${ipHash}`, 5, 15 * 60 * 1000);
+    if (!rl.allowed) {
+      metric('auth.register', 1, { outcome: 'rate_limited' });
+      return jsonResponse(
+        { error: `Muitos cadastros em sequência. Tente novamente em ${rl.retryAfterSec}s.` },
+        429
+      );
+    }
     const existing = await sql`SELECT email FROM users WHERE email = ${email} LIMIT 1`;
     if (existing.length > 0) {
       metric('auth.register', 1, { outcome: 'conflict' });

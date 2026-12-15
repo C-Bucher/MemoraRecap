@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { put } from '@vercel/blob';
 import { metric } from '@vercel/functions';
 import { getReadyDb } from './_lib/db.js';
-import { getAuthenticatedSession } from './_lib/auth.js';
-import { handleRouteError, jsonResponse, parseJsonBody } from './_lib/http.js';
+import { checkRateLimit, getAuthenticatedSession, hashKey } from './_lib/auth.js';
+import { handleRouteError, jsonResponse, parseJsonBody, verifySameOrigin } from './_lib/http.js';
 
 const MAX_BYTES = 3.5 * 1024 * 1024;
 
@@ -27,10 +27,22 @@ function detectImageFormat(buf) {
 export async function POST(request) {
   const startedAt = performance.now();
   try {
+    const originErr = verifySameOrigin(request);
+    if (originErr) return originErr;
+
     const sql = await getReadyDb();
     const sess = await getAuthenticatedSession(request, sql);
     if (!sess) {
       return jsonResponse({ error: 'Não autenticado.' }, 401);
+    }
+
+    const rl = await checkRateLimit(sql, `upload:${hashKey(sess.email)}`, 60, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      metric('photos.uploaded', 1, { outcome: 'rate_limited' });
+      return jsonResponse(
+        { error: `Limite temporário de envios atingido. Aguarde ${rl.retryAfterSec}s.` },
+        429
+      );
     }
 
     if (!process.env.BLOB_READ_WRITE_TOKEN) {

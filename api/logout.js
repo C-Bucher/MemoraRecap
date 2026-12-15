@@ -1,8 +1,17 @@
 import { getReadyDb, isDbConfigured } from './_lib/db.js';
-import { buildSessionCookie, getCookie, handleRouteError, jsonResponse } from './_lib/http.js';
+import {
+  buildSessionCookie,
+  getCookie,
+  handleRouteError,
+  jsonResponse,
+  verifySameOrigin,
+} from './_lib/http.js';
 
 export async function POST(request) {
   try {
+    const originErr = verifySameOrigin(request);
+    if (originErr) return originErr;
+
     const token = getCookie(request, 'memora_sid');
     if (token && isDbConfigured()) {
       const sql = await getReadyDb();

@@ -1,7 +1,7 @@
 import { metric } from '@vercel/functions';
 import { getReadyDb } from './_lib/db.js';
 import { getAuthenticatedSession, newRandomHex } from './_lib/auth.js';
-import { handleRouteError, jsonResponse, parseJsonBody } from './_lib/http.js';
+import { handleRouteError, jsonResponse, parseJsonBody, verifySameOrigin } from './_lib/http.js';
 
 function sanitizePublicRecap(payload, shareToken) {
   if (!payload || typeof payload !== 'object') return null;
@@ -16,6 +16,9 @@ function sanitizePublicRecap(payload, shareToken) {
 export async function POST(request) {
   const startedAt = performance.now();
   try {
+    const originErr = verifySameOrigin(request);
+    if (originErr) return originErr;
+
     const sql = await getReadyDb();
     const sess = await getAuthenticatedSession(request, sql);
     if (!sess) {
@@ -92,5 +95,39 @@ export async function GET(request) {
     return handleRouteError(err, 'api/share:GET');
   } finally {
     metric('recaps.shared_view.duration_ms', performance.now() - startedAt);
+  }
+}
+
+export async function DELETE(request) {
+  const startedAt = performance.now();
+  try {
+    const originErr = verifySameOrigin(request);
+    if (originErr) return originErr;
+
+    const sql = await getReadyDb();
+    const sess = await getAuthenticatedSession(request, sql);
+    if (!sess) {
+      return jsonResponse({ error: 'Não autenticado.' }, 401);
+    }
+
+    const reqUrl = new URL(request.url);
+    const recapId = (reqUrl.searchParams.get('recapId') || '').trim();
+    if (!recapId) {
+      return jsonResponse({ error: 'ID do Recap ausente.' }, 400);
+    }
+
+    await sql`
+      UPDATE recaps
+      SET share_token = NULL
+      WHERE id = ${recapId} AND owner_email = ${sess.email}
+    `;
+
+    metric('recaps.share_revoked', 1, { outcome: 'success' });
+    return jsonResponse({ ok: true });
+  } catch (err) {
+    metric('recaps.share_revoked', 1, { outcome: 'error' });
+    return handleRouteError(err, 'api/share:DELETE');
+  } finally {
+    metric('recaps.share_revoked.duration_ms', performance.now() - startedAt);
   }
 }

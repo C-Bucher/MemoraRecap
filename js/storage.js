@@ -118,6 +118,12 @@ export async function createShareLink(recapId) {
   });
 }
 
+export async function revokeShareLink(recapId) {
+  return apiRequest(`/api/share?recapId=${encodeURIComponent(recapId)}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function fetchSharedRecap(token) {
   const data = await apiRequest(`/api/share?token=${encodeURIComponent(token)}`);
   return data.recap || null;
