@@ -1,6 +1,7 @@
 import { metric } from '@vercel/functions';
 import { getReadyDb } from './_lib/db.js';
 import { newRandomHex, verifyPassword } from './_lib/auth.js';
+import { resolveUserPlan } from './_lib/plans.js';
 import {
   buildSessionCookie,
   handleRouteError,
@@ -37,7 +38,8 @@ export async function POST(request) {
     }
 
     const users = await sql`
-      SELECT email, name, role, salt_hex, hash_hex FROM users WHERE email = ${email} LIMIT 1
+      SELECT email, name, role, COALESCE(plan, 'essencial') AS plan, salt_hex, hash_hex
+      FROM users WHERE email = ${email} LIMIT 1
     `;
     const user = users[0] || null;
     const valid = user ? verifyPassword(password, user.salt_hex, user.hash_hex) : false;
@@ -61,6 +63,7 @@ export async function POST(request) {
     await sql`DELETE FROM sessions WHERE expires_at <= ${now}`;
 
     const role = user.role || 'user';
+    const planCfg = resolveUserPlan(user.plan, role);
     const token = newRandomHex(32);
     const expiresAt = now + 12 * 3600 * 1000;
 
@@ -71,7 +74,7 @@ export async function POST(request) {
 
     metric('auth.login', 1, { outcome: 'success' });
     return jsonResponse(
-      { user: { name: user.name, email: user.email, role } },
+      { user: { name: user.name, email: user.email, role, plan: planCfg.id, limits: planCfg } },
       200,
       { 'Set-Cookie': buildSessionCookie(token, request, 43200) }
     );

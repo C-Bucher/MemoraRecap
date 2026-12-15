@@ -1,6 +1,7 @@
 import { metric } from '@vercel/functions';
 import { getReadyDb } from './_lib/db.js';
 import { checkRateLimit, hashKey, hashPassword, newRandomHex } from './_lib/auth.js';
+import { resolveUserPlan } from './_lib/plans.js';
 import {
   buildSessionCookie,
   getClientIp,
@@ -57,8 +58,8 @@ export async function POST(request) {
     const expiresAt = now + 12 * 3600 * 1000;
 
     await sql`
-      INSERT INTO users (email, name, role, salt_hex, hash_hex, created_at)
-      VALUES (${email}, ${name}, 'user', ${saltHex}, ${hashHex}, ${now})
+      INSERT INTO users (email, name, role, plan, salt_hex, hash_hex, created_at)
+      VALUES (${email}, ${name}, 'user', 'essencial', ${saltHex}, ${hashHex}, ${now})
     `;
 
     await sql`DELETE FROM sessions WHERE expires_at <= ${now}`;
@@ -67,9 +68,10 @@ export async function POST(request) {
       VALUES (${token}, ${email}, ${name}, 'user', ${expiresAt})
     `;
 
+    const planCfg = resolveUserPlan('essencial', 'user');
     metric('auth.register', 1, { outcome: 'success' });
     return jsonResponse(
-      { user: { name, email, role: 'user' } },
+      { user: { name, email, role: 'user', plan: planCfg.id, limits: planCfg } },
       201,
       { 'Set-Cookie': buildSessionCookie(token, request, 43200) }
     );

@@ -14,7 +14,10 @@ async function apiRequest(url, options = {}) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || 'Erro na comunicação com o servidor.');
+    const err = new Error(data.error || 'Erro na comunicação com o servidor.');
+    err.status = res.status;
+    err.code = data.code || null;
+    throw err;
   }
   return data;
 }
@@ -109,6 +112,18 @@ export async function deleteRecapById(id) {
 
 export async function fetchAdminStats() {
   return apiRequest('/api/admin/stats');
+}
+
+export async function fetchAdminUsers() {
+  const data = await apiRequest('/api/admin/users');
+  return data.users || [];
+}
+
+export async function updateUserPlan(email, plan) {
+  return apiRequest('/api/admin/users', {
+    method: 'POST',
+    body: JSON.stringify({ email, plan }),
+  });
 }
 
 export async function createShareLink(recapId) {

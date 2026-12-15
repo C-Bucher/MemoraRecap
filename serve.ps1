@@ -95,13 +95,39 @@ function Get-SessionToken($Request) {
   return $null
 }
 
+$LocalPlans = @{
+  "essencial" = @{ id = "essencial"; name = "Essencial"; maxRecaps = 3; maxPhotosPerRecap = 6 }
+  "pro"       = @{ id = "pro"; name = "Memora Pro"; maxRecaps = 10; maxPhotosPerRecap = 20 }
+  "unlimited" = @{ id = "unlimited"; name = "Memora Unlimited"; maxRecaps = $null; maxPhotosPerRecap = $null }
+}
+
+function Get-LocalUserPlan($UserObj) {
+  if ($null -ne $UserObj -and $UserObj.role -eq "admin") { return $LocalPlans["unlimited"] }
+  $pid = if ($null -ne $UserObj -and $UserObj.plan) { [string]$UserObj.plan } else { "essencial" }
+  if ($LocalPlans.ContainsKey($pid)) { return $LocalPlans[$pid] }
+  return $LocalPlans["essencial"]
+}
+
 function Get-AuthenticatedUser($Request, $Db) {
   $token = Get-SessionToken $Request
   if ([string]::IsNullOrEmpty($token)) { return $null }
   $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   foreach ($s in $Db.sessions) {
     if ($s.token -eq $token -and $s.expiresAt -gt $now) {
-      return $s
+      $uObj = $null
+      foreach ($u in $Db.users) {
+        if ($u.email -eq $s.email) { $uObj = $u; break }
+      }
+      $planCfg = Get-LocalUserPlan $uObj
+      return [PSCustomObject]@{
+        token     = $s.token
+        email     = $s.email
+        name      = $s.name
+        role      = if ($s.role) { $s.role } else { "user" }
+        plan      = $planCfg.id
+        limits    = $planCfg
+        expiresAt = $s.expiresAt
+      }
     }
   }
   return $null
@@ -290,6 +316,7 @@ try {
             name      = $name
             email     = $email
             role      = "user"
+            plan      = "essencial"
             saltHex   = $hashed.saltHex
             hashHex   = $hashed.hashHex
             createdAt = $now
@@ -308,7 +335,7 @@ try {
           Save-Db $db
 
           $Response.Headers.Add("Set-Cookie", "memora_sid=$token; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200")
-          Send-Json $Response 201 @{ user = @{ name = $name; email = $email; role = "user" } }
+          Send-Json $Response 201 @{ user = @{ name = $name; email = $email; role = "user"; plan = "essencial"; limits = $LocalPlans["essencial"] } }
           continue
         }
 
@@ -358,8 +385,9 @@ try {
           $db.sessions = @($db.sessions | Where-Object { $_.expiresAt -gt $now }) + @($newSession)
           Save-Db $db
 
+          $planCfg = Get-LocalUserPlan $foundUser
           $Response.Headers.Add("Set-Cookie", "memora_sid=$token; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200")
-          Send-Json $Response 200 @{ user = @{ name = $foundUser.name; email = $foundUser.email; role = $role } }
+          Send-Json $Response 200 @{ user = @{ name = $foundUser.name; email = $foundUser.email; role = $role; plan = $planCfg.id; limits = $planCfg } }
           continue
         }
 
@@ -381,7 +409,7 @@ try {
             continue
           }
           $role = if ($sess.role) { $sess.role } else { "user" }
-          Send-Json $Response 200 @{ user = @{ name = $sess.name; email = $sess.email; role = $role } }
+          Send-Json $Response 200 @{ user = @{ name = $sess.name; email = $sess.email; role = $role; plan = $sess.plan; limits = $sess.limits } }
           continue
         }
 
@@ -464,6 +492,52 @@ try {
           } catch {
             Send-Json $Response 200 @{ title = ""; previewUrl = $null }
           }
+          continue
+        }
+
+        if ($Path -eq "/api/admin/users" -and $Method -eq "GET") {
+          $sess = Get-AuthenticatedUser $Request $db
+          if ($null -eq $sess -or $sess.role -ne "admin") {
+            Send-Json $Response 403 @{ error = "Acesso restrito ao administrador." }
+            continue
+          }
+          $list = @()
+          foreach ($u in $db.users) {
+            $pc = Get-LocalUserPlan $u
+            $rc = @($db.recaps | Where-Object { $_.ownerEmail -eq $u.email }).Count
+            $list += @{ email = $u.email; name = $u.name; role = $(if ($u.role) { $u.role } else { "user" }); plan = $pc.id; recapCount = $rc; createdAt = $u.createdAt }
+          }
+          Send-Json $Response 200 @{ users = $list }
+          continue
+        }
+
+        if ($Path -eq "/api/admin/users" -and $Method -eq "POST") {
+          $sess = Get-AuthenticatedUser $Request $db
+          if ($null -eq $sess -or $sess.role -ne "admin") {
+            Send-Json $Response 403 @{ error = "Acesso restrito ao administrador." }
+            continue
+          }
+          $body = Read-JsonBody $Request
+          $em = ([string]$body.email).Trim().ToLowerInvariant()
+          $pl = ([string]$body.plan).Trim().ToLowerInvariant()
+          if (-not $LocalPlans.ContainsKey($pl)) {
+            Send-Json $Response 400 @{ error = "Plano inválido." }
+            continue
+          }
+          $found = $false
+          foreach ($u in $db.users) {
+            if ($u.email -eq $em) {
+              $u | Add-Member -NotePropertyName "plan" -NotePropertyValue $pl -Force
+              $found = $true
+              break
+            }
+          }
+          if (-not $found) {
+            Send-Json $Response 404 @{ error = "Usuário não encontrado." }
+            continue
+          }
+          Save-Db $db
+          Send-Json $Response 200 @{ ok = $true }
           continue
         }
 
@@ -566,6 +640,19 @@ try {
           if ($null -eq $recap) {
             Send-Json $Response 400 @{ error = "Dados inválidos." }
             continue
+          }
+          $planCfg = $sess.limits
+          $photoCount = @($recap.photos).Count
+          if ($null -ne $planCfg.maxPhotosPerRecap -and $photoCount -gt $planCfg.maxPhotosPerRecap) {
+            Send-Json $Response 403 @{ error = "Seu plano $($planCfg.name) permite até $($planCfg.maxPhotosPerRecap) fotos por Recap."; code = "PLAN_PHOTO_LIMIT" }
+            continue
+          }
+          if ($null -ne $planCfg.maxRecaps) {
+            $existingCount = @($db.recaps | Where-Object { $_.ownerEmail -eq $sess.email -and $_.id -ne $recap.id }).Count
+            if ($existingCount -ge $planCfg.maxRecaps) {
+              Send-Json $Response 403 @{ error = "Você atingiu o limite de $($planCfg.maxRecaps) Recaps do plano $($planCfg.name)."; code = "PLAN_RECAP_LIMIT" }
+              continue
+            }
           }
           $recap | Add-Member -NotePropertyName "ownerEmail" -NotePropertyValue $sess.email -Force
           $db.recaps = @($db.recaps | Where-Object { $_.id -ne $recap.id }) + @($recap)

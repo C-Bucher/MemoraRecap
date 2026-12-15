@@ -31,10 +31,22 @@ async function initSchemaAndAdmin(sql) {
       email TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'user',
+      plan TEXT NOT NULL DEFAULT 'essencial',
       salt_hex TEXT NOT NULL,
       hash_hex TEXT NOT NULL,
       created_at BIGINT NOT NULL
     )
+  `;
+
+  await sql`
+    ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS plan TEXT NOT NULL DEFAULT 'essencial'
+  `;
+
+  await sql`
+    UPDATE users
+    SET plan = 'unlimited'
+    WHERE role = 'admin' AND plan <> 'unlimited'
   `;
 
   await sql`
@@ -105,8 +117,8 @@ async function initSchemaAndAdmin(sql) {
       const { saltHex, hashHex } = hashPassword(adminPassword);
       const now = Date.now();
       await sql`
-        INSERT INTO users (email, name, role, salt_hex, hash_hex, created_at)
-        VALUES (${adminEmail}, 'Administrador', 'admin', ${saltHex}, ${hashHex}, ${now})
+        INSERT INTO users (email, name, role, plan, salt_hex, hash_hex, created_at)
+        VALUES (${adminEmail}, 'Administrador', 'admin', 'unlimited', ${saltHex}, ${hashHex}, ${now})
         ON CONFLICT (email) DO NOTHING
       `;
     }

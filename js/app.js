@@ -14,10 +14,13 @@ import {
   getMyRecaps,
   deleteRecapById,
   fetchAdminStats,
+  fetchAdminUsers,
+  updateUserPlan,
   createShareLink,
   revokeShareLink,
   fetchSharedRecap,
 } from './storage.js';
+import { PLAN_LIST, getEffectivePlan } from './plans.js';
 import { analyzeAndOptimizePhoto } from './exif.js';
 import { parseMusicLink, resolveMusicLinkPreview } from './music.js';
 import {
@@ -39,6 +42,7 @@ let stagedPhotos = [];
 let customAudio = null;
 let currentUser = null;
 let activeSharedRecap = null;
+let savedRecapsCount = 0;
 
 function showToast(message) {
   const container = document.getElementById('toast-container');
@@ -69,24 +73,200 @@ function updateNavForUser() {
     guestEl.classList.add('hidden');
     userEl.classList.remove('hidden');
     nameEl.textContent = currentUser.name;
+    updatePlanUI();
     loadAdminPanel();
   } else {
     guestEl.classList.remove('hidden');
     userEl.classList.add('hidden');
     nameEl.textContent = '';
+    savedRecapsCount = 0;
     document.getElementById('admin-panel').classList.add('hidden');
   }
+  renderPricingCards(document.getElementById('home-pricing-grid'));
 }
+
+function updatePlanUI() {
+  const plan = getEffectivePlan(currentUser);
+  const badgeEl = document.getElementById('plan-status-name');
+  const usageEl = document.getElementById('plan-status-usage');
+  const upgradeBtn = document.getElementById('btn-plan-upgrade');
+  const dropHint = document.getElementById('dropzone-limit-hint');
+
+  if (badgeEl) {
+    badgeEl.textContent =
+      currentUser?.role === 'admin' ? `${plan.name} (Admin)` : `Plano ${plan.name}`;
+    badgeEl.dataset.plan = plan.id;
+  }
+
+  const recapText =
+    plan.maxRecaps === null
+      ? `${savedRecapsCount} Recaps (Ilimitado)`
+      : `${savedRecapsCount} / ${plan.maxRecaps} Recaps`;
+  const photoText =
+    plan.maxPhotosPerRecap === null
+      ? 'Fotos ilimitadas por Recap'
+      : `Até ${plan.maxPhotosPerRecap} fotos por Recap`;
+
+  if (usageEl) {
+    usageEl.textContent = `${recapText} • ${photoText}`;
+  }
+  if (dropHint) {
+    dropHint.textContent =
+      plan.maxPhotosPerRecap === null
+        ? 'Suporta JPG, PNG e WebP (máx. 15 MB por foto) • Fotos ilimitadas no seu plano.'
+        : `Suporta JPG, PNG e WebP (máx. 15 MB por foto) • Seu plano ${plan.name} permite até ${plan.maxPhotosPerRecap} fotos por Recap.`;
+  }
+  if (upgradeBtn) {
+    upgradeBtn.textContent = plan.id === 'unlimited' ? 'Ver Planos' : 'Fazer Upgrade';
+  }
+}
+
+const plansModal = document.getElementById('plans-modal');
+const plansLimitAlert = document.getElementById('plans-limit-alert');
+const plansCheckoutNote = document.getElementById('plans-checkout-note');
+
+function openPlansModal(limitMessage = '') {
+  if (plansLimitAlert) {
+    if (limitMessage) {
+      plansLimitAlert.textContent = limitMessage;
+      plansLimitAlert.classList.remove('hidden');
+    } else {
+      plansLimitAlert.classList.add('hidden');
+    }
+  }
+  plansCheckoutNote?.classList.add('hidden');
+  renderPricingCards(document.getElementById('plans-modal-grid'), true);
+  plansModal?.classList.remove('hidden');
+}
+
+function closePlansModal() {
+  plansModal?.classList.add('hidden');
+}
+
+function handlePlanSelect(plan, inModal) {
+  if (!currentUser) {
+    closePlansModal();
+    showAuthTab('register');
+    showView('auth');
+    if (plan.id !== 'essencial') {
+      showToast(`Crie sua conta primeiro para assinar o ${plan.name}.`);
+    }
+    return;
+  }
+
+  const activePlan = getEffectivePlan(currentUser);
+  if (activePlan.id === plan.id) {
+    if (inModal) closePlansModal();
+    showView('dashboard');
+    return;
+  }
+
+  if (plan.id === 'essencial') {
+    if (!inModal) openPlansModal();
+    if (plansCheckoutNote) {
+      plansCheckoutNote.textContent =
+        'Você já possui um plano superior ativo na sua conta.';
+      plansCheckoutNote.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (!inModal) openPlansModal();
+  if (plansCheckoutNote) {
+    plansCheckoutNote.textContent =
+      `Plano selecionado: ${plan.name} (${plan.price}${plan.period}). O pagamento online (Pix e cartão) será ativado em breve — quando o checkout estiver conectado, seu upgrade será liberado instantaneamente aqui.`;
+    plansCheckoutNote.classList.remove('hidden');
+  }
+}
+
+function renderPricingCards(container, inModal = false) {
+  if (!container) return;
+  container.replaceChildren();
+  const activePlan = currentUser ? getEffectivePlan(currentUser) : null;
+
+  PLAN_LIST.forEach((plan) => {
+    const isCurrent = activePlan?.id === plan.id;
+    const card = document.createElement('article');
+    card.className = `pricing-card${plan.featured ? ' featured' : ''}${isCurrent ? ' current-plan' : ''}`;
+
+    const top = document.createElement('div');
+    top.className = 'pricing-card-top';
+    const name = document.createElement('h3');
+    name.textContent = plan.name;
+    const badge = document.createElement('span');
+    badge.className = `pricing-badge${plan.featured ? ' badge-featured' : ''}`;
+    badge.textContent = isCurrent ? 'Plano atual' : plan.badge;
+    top.appendChild(name);
+    top.appendChild(badge);
+    card.appendChild(top);
+
+    const priceRow = document.createElement('div');
+    priceRow.className = 'pricing-price';
+    const strong = document.createElement('strong');
+    strong.textContent = plan.price;
+    const period = document.createElement('span');
+    period.textContent = plan.period;
+    priceRow.appendChild(strong);
+    priceRow.appendChild(period);
+    card.appendChild(priceRow);
+
+    const desc = document.createElement('p');
+    desc.className = 'pricing-desc';
+    desc.textContent = plan.description;
+    card.appendChild(desc);
+
+    const ul = document.createElement('ul');
+    ul.className = 'pricing-features';
+    plan.features.forEach((feat) => {
+      const li = document.createElement('li');
+      li.textContent = feat;
+      ul.appendChild(li);
+    });
+    card.appendChild(ul);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `btn btn-full ${plan.featured && !isCurrent ? 'btn-primary' : 'btn-glass'}`;
+    if (isCurrent) {
+      btn.textContent = 'Seu plano atual';
+      btn.disabled = true;
+    } else {
+      btn.textContent = plan.cta;
+      btn.addEventListener('click', () => handlePlanSelect(plan, inModal));
+    }
+    card.appendChild(btn);
+
+    container.appendChild(card);
+  });
+}
+
+document.getElementById('btn-close-plans')?.addEventListener('click', closePlansModal);
+document.getElementById('plans-modal-backdrop')?.addEventListener('click', closePlansModal);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && plansModal && !plansModal.classList.contains('hidden')) {
+    closePlansModal();
+  }
+});
+document.getElementById('btn-plan-upgrade')?.addEventListener('click', () => openPlansModal());
+document.getElementById('btn-dash-plans')?.addEventListener('click', () => openPlansModal());
+document.getElementById('btn-nav-plans')?.addEventListener('click', () => {
+  if (views.home.classList.contains('active')) {
+    document.getElementById('home-pricing')?.scrollIntoView({ behavior: 'smooth' });
+  } else {
+    openPlansModal();
+  }
+});
 
 async function loadAdminPanel() {
   const panel = document.getElementById('admin-panel');
   const grid = document.getElementById('admin-stats-grid');
+  const usersList = document.getElementById('admin-users-list');
   if (!currentUser || currentUser.role !== 'admin') {
     panel.classList.add('hidden');
     return;
   }
   try {
-    const stats = await fetchAdminStats();
+    const [stats, users] = await Promise.all([fetchAdminStats(), fetchAdminUsers()]);
     grid.replaceChildren();
     const items = [
       { label: 'Contas', value: stats.totalUsers },
@@ -104,6 +284,49 @@ async function loadAdminPanel() {
       box.appendChild(span);
       grid.appendChild(box);
     });
+
+    if (usersList) {
+      usersList.replaceChildren();
+      users.forEach((u) => {
+        const row = document.createElement('div');
+        row.className = 'admin-user-row';
+
+        const info = document.createElement('div');
+        info.className = 'admin-user-info';
+        const nm = document.createElement('strong');
+        nm.textContent = `${u.name}${u.role === 'admin' ? ' (Admin)' : ''}`;
+        const sub = document.createElement('span');
+        sub.textContent = `${u.email} • ${u.recapCount} recap${u.recapCount === 1 ? '' : 's'}`;
+        info.appendChild(nm);
+        info.appendChild(sub);
+
+        const sel = document.createElement('select');
+        sel.className = 'admin-plan-select';
+        sel.disabled = u.role === 'admin';
+        PLAN_LIST.forEach((p) => {
+          const opt = document.createElement('option');
+          opt.value = p.id;
+          opt.textContent = p.name;
+          if (u.plan === p.id) opt.selected = true;
+          sel.appendChild(opt);
+        });
+        sel.addEventListener('change', async (e) => {
+          const nextPlan = e.target.value;
+          try {
+            await updateUserPlan(u.email, nextPlan);
+            showToast(`Plano de ${u.name} atualizado para ${nextPlan}.`);
+          } catch (err) {
+            showToast(err.message || 'Erro ao atualizar plano.');
+            loadAdminPanel();
+          }
+        });
+
+        row.appendChild(info);
+        row.appendChild(sel);
+        usersList.appendChild(row);
+      });
+    }
+
     panel.classList.remove('hidden');
   } catch {
     panel.classList.add('hidden');
@@ -325,7 +548,23 @@ photoInput.addEventListener('change', (e) => {
 });
 
 async function handleSelectedFiles(fileList) {
-  const files = Array.from(fileList).slice(0, 40);
+  const plan = getEffectivePlan(currentUser);
+  const maxPhotos = plan.maxPhotosPerRecap !== null ? plan.maxPhotosPerRecap : 150;
+  const remaining = Math.max(0, maxPhotos - stagedPhotos.length);
+
+  if (remaining <= 0) {
+    const msg =
+      plan.maxPhotosPerRecap !== null
+        ? `Seu plano ${plan.name} permite até ${plan.maxPhotosPerRecap} fotos por Recap. Faça upgrade para adicionar mais fotos.`
+        : 'Limite máximo técnico de fotos por Recap atingido.';
+    showToast(msg);
+    if (plan.maxPhotosPerRecap !== null) openPlansModal(msg);
+    return;
+  }
+
+  const incoming = Array.from(fileList);
+  const clipped = incoming.length > remaining;
+  const files = incoming.slice(0, remaining);
   const defaultLoc = sanitizeText(document.getElementById('recap-default-location').value, 60);
 
   uploadStatus.classList.remove('hidden');
@@ -354,6 +593,11 @@ async function handleSelectedFiles(fileList) {
   renderStagedPhotos();
   if (added > 0) {
     showToast(`${added} foto(s) analisada(s).${rejected ? ` (${rejected} ignorada(s))` : ''}`);
+  }
+  if (clipped && plan.maxPhotosPerRecap !== null) {
+    const msg = `Limite do plano ${plan.name} atingido (${plan.maxPhotosPerRecap} fotos por Recap). Faça upgrade para enviar até 20 fotos ou ilimitadas.`;
+    showToast(msg);
+    openPlansModal(msg);
   }
 }
 
@@ -478,6 +722,20 @@ const btnGenerateRecap = document.getElementById('btn-generate-recap');
 btnGenerateRecap.addEventListener('click', async () => {
   if (!currentUser || stagedPhotos.length === 0) return;
 
+  const plan = getEffectivePlan(currentUser);
+  if (plan.maxRecaps !== null && savedRecapsCount >= plan.maxRecaps) {
+    const msg = `Você atingiu o limite de ${plan.maxRecaps} Recaps salvos do plano ${plan.name}. Faça upgrade ou exclua um Recap antigo.`;
+    showToast(msg);
+    openPlansModal(msg);
+    return;
+  }
+  if (plan.maxPhotosPerRecap !== null && stagedPhotos.length > plan.maxPhotosPerRecap) {
+    const msg = `Seu plano ${plan.name} permite até ${plan.maxPhotosPerRecap} fotos por Recap. Remova fotos extras ou faça upgrade.`;
+    showToast(msg);
+    openPlansModal(msg);
+    return;
+  }
+
   const titleInput = document.getElementById('recap-title');
   const title = sanitizeText(titleInput.value, 60);
   if (title.length < 2) {
@@ -533,10 +791,13 @@ btnGenerateRecap.addEventListener('click', async () => {
     try {
       await saveRecap(recap);
       await loadSavedRecaps();
+      player.open(recap);
     } catch (err) {
       showToast(err.message);
+      if (err.code === 'PLAN_RECAP_LIMIT' || err.code === 'PLAN_PHOTO_LIMIT') {
+        openPlansModal(err.message);
+      }
     }
-    player.open(recap);
   } finally {
     btnGenerateRecap.disabled = false;
     btnGenerateRecap.textContent = originalLabel;
@@ -691,6 +952,8 @@ async function loadSavedRecaps() {
   if (!currentUser) return;
   const listEl = document.getElementById('saved-recaps-list');
   const recaps = await getMyRecaps();
+  savedRecapsCount = recaps.length;
+  updatePlanUI();
   listEl.replaceChildren();
 
   if (recaps.length === 0) {
@@ -793,6 +1056,7 @@ function initCookieBanner() {
 
 (async function init() {
   initCookieBanner();
+  renderPricingCards(document.getElementById('home-pricing-grid'));
   const params = new URLSearchParams(window.location.search);
   const sharedToken = params.get('r');
 

@@ -3,6 +3,7 @@ import { put } from '@vercel/blob';
 import { metric } from '@vercel/functions';
 import { getReadyDb } from './_lib/db.js';
 import { checkRateLimit, getAuthenticatedSession, hashKey } from './_lib/auth.js';
+import { resolveUserPlan } from './_lib/plans.js';
 import { handleRouteError, jsonResponse, parseJsonBody, verifySameOrigin } from './_lib/http.js';
 
 const MAX_BYTES = 3.5 * 1024 * 1024;
@@ -36,7 +37,13 @@ export async function POST(request) {
       return jsonResponse({ error: 'Não autenticado.' }, 401);
     }
 
-    const rl = await checkRateLimit(sql, `upload:${hashKey(sess.email)}`, 60, 10 * 60 * 1000);
+    const planCfg = resolveUserPlan(sess.plan, sess.role);
+    const rl = await checkRateLimit(
+      sql,
+      `upload:${hashKey(sess.email)}`,
+      planCfg.uploadRateLimitPer10Min,
+      10 * 60 * 1000
+    );
     if (!rl.allowed) {
       metric('photos.uploaded', 1, { outcome: 'rate_limited' });
       return jsonResponse(

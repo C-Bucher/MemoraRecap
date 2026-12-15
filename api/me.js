@@ -1,5 +1,6 @@
 import { getReadyDb, isDbConfigured } from './_lib/db.js';
 import { getAuthenticatedSession } from './_lib/auth.js';
+import { resolveUserPlan } from './_lib/plans.js';
 import { handleRouteError, jsonResponse } from './_lib/http.js';
 
 export async function GET(request) {
@@ -12,11 +13,15 @@ export async function GET(request) {
     if (!sess) {
       return jsonResponse({ error: 'Não autenticado.' }, 401);
     }
+    const role = sess.role || 'user';
+    const planCfg = resolveUserPlan(sess.plan, role);
     return jsonResponse({
       user: {
         name: sess.name,
         email: sess.email,
-        role: sess.role || 'user',
+        role,
+        plan: planCfg.id,
+        limits: planCfg,
       },
     });
   } catch (err) {

@@ -2,10 +2,9 @@ import { del } from '@vercel/blob';
 import { metric } from '@vercel/functions';
 import { getReadyDb } from './_lib/db.js';
 import { checkRateLimit, getAuthenticatedSession, hashKey } from './_lib/auth.js';
+import { HARD_MAX_PHOTOS_UNLIMITED, resolveUserPlan } from './_lib/plans.js';
 import { handleRouteError, jsonResponse, parseJsonBody, verifySameOrigin } from './_lib/http.js';
 
-const MAX_PHOTOS = 40;
-const MAX_RECAPS_PER_USER = 50;
 const MAX_PAYLOAD_BYTES = 3.5 * 1024 * 1024;
 
 function isAllowedPhotoUrl(url) {
@@ -88,10 +87,18 @@ export async function POST(request) {
       return jsonResponse({ error: 'Identificador de Recap inválido.' }, 400);
     }
 
+    const planCfg = resolveUserPlan(sess.plan, sess.role);
+    const maxPhotosAllowed =
+      planCfg.maxPhotosPerRecap !== null ? planCfg.maxPhotosPerRecap : HARD_MAX_PHOTOS_UNLIMITED;
+
     const photos = Array.isArray(recap.photos) ? recap.photos : [];
-    if (photos.length > MAX_PHOTOS) {
-      metric('recaps.saved', 1, { outcome: 'invalid' });
-      return jsonResponse({ error: `Máximo de ${MAX_PHOTOS} fotos por Recap.` }, 400);
+    if (photos.length > maxPhotosAllowed) {
+      metric('recaps.saved', 1, { outcome: 'plan_photo_limit' });
+      const msg =
+        planCfg.maxPhotosPerRecap !== null
+          ? `Seu plano ${planCfg.name} permite até ${planCfg.maxPhotosPerRecap} fotos por Recap. Faça upgrade para adicionar mais fotos.`
+          : `Limite técnico máximo de ${HARD_MAX_PHOTOS_UNLIMITED} fotos por Recap atingido.`;
+      return jsonResponse({ error: msg, code: 'PLAN_PHOTO_LIMIT', plan: planCfg.id }, 403);
     }
     for (const p of photos) {
       if (p?.dataUrl && !isAllowedPhotoUrl(p.dataUrl)) {
@@ -100,16 +107,20 @@ export async function POST(request) {
       }
     }
 
-    if (sess.role !== 'admin') {
+    if (planCfg.maxRecaps !== null) {
       const countRows = await sql`
         SELECT COUNT(*)::int AS count FROM recaps
         WHERE owner_email = ${sess.email} AND id <> ${recapId}
       `;
-      if ((countRows[0]?.count ?? 0) >= MAX_RECAPS_PER_USER) {
-        metric('recaps.saved', 1, { outcome: 'limit_reached' });
+      if ((countRows[0]?.count ?? 0) >= planCfg.maxRecaps) {
+        metric('recaps.saved', 1, { outcome: 'plan_recap_limit' });
         return jsonResponse(
-          { error: `Limite de ${MAX_RECAPS_PER_USER} Recaps salvos por conta atingido.` },
-          400
+          {
+            error: `Você atingiu o limite de ${planCfg.maxRecaps} Recaps do plano ${planCfg.name}. Faça upgrade ou exclua um Recap antigo.`,
+            code: 'PLAN_RECAP_LIMIT',
+            plan: planCfg.id,
+          },
+          403
         );
       }
     }
