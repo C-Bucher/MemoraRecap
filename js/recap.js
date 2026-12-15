@@ -214,24 +214,74 @@ function el(tag, className, text) {
   return node;
 }
 
+function wrapCanvasText(ctx, text, maxWidth) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const lines = [];
+  let current = '';
+
+  for (const word of words) {
+    const test = current ? `${current} ${word}` : word;
+    if (ctx.measureText(test).width <= maxWidth) {
+      current = test;
+    } else {
+      if (current) lines.push(current);
+      // Break an extra-long single word if it alone exceeds maxWidth
+      if (ctx.measureText(word).width > maxWidth) {
+        let chunk = '';
+        for (const ch of word) {
+          if (ctx.measureText(chunk + ch).width > maxWidth && chunk) {
+            lines.push(chunk);
+            chunk = ch;
+          } else {
+            chunk += ch;
+          }
+        }
+        current = chunk;
+      } else {
+        current = word;
+      }
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
 export async function downloadSummaryCard(recap) {
   const canvas = document.createElement('canvas');
   canvas.width = 1080;
-  canvas.height = 1350;
+
+  // Pre-measure wrapped closing message so the full quote always fits cleanly
+  const quoteFont = 'italic 26px sans-serif';
+  const quoteLineH = 38;
+  let quoteLines = [];
+  if (recap.closingMessage && recap.closingMessage.trim()) {
+    const measureCtx = canvas.getContext('2d');
+    measureCtx.font = quoteFont;
+    quoteLines = wrapCanvasText(measureCtx, `"${recap.closingMessage.trim()}"`, 884);
+  }
+
+  const quoteBoxTop = 1272;
+  const quoteBoxH = quoteLines.length ? quoteLines.length * quoteLineH + 40 : 0;
+  const canvasHeight = quoteLines.length
+    ? Math.max(1380, quoteBoxTop + quoteBoxH + 74)
+    : 1350;
+
+  canvas.height = canvasHeight;
   const ctx = canvas.getContext('2d');
 
-  const bg = ctx.createLinearGradient(0, 0, 1080, 1350);
+  const bg = ctx.createLinearGradient(0, 0, 1080, canvasHeight);
   bg.addColorStop(0, '#1c0f36');
   bg.addColorStop(0.55, '#0f172a');
   bg.addColorStop(1, '#092424');
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 1080, 1350);
+  ctx.fillRect(0, 0, 1080, canvasHeight);
 
   const glow = ctx.createRadialGradient(850, 220, 30, 850, 220, 420);
   glow.addColorStop(0, 'rgba(255, 77, 141, 0.45)');
   glow.addColorStop(1, 'rgba(255, 77, 141, 0)');
   ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, 1080, 1350);
+  ctx.fillRect(0, 0, 1080, canvasHeight);
 
   ctx.fillStyle = '#ff8fb8';
   ctx.font = 'bold 34px sans-serif';
@@ -239,7 +289,7 @@ export async function downloadSummaryCard(recap) {
 
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 64px sans-serif';
-  ctx.fillText(recap.title.slice(0, 26), 72, 190);
+  ctx.fillText(recap.title, 72, 190, 936);
 
   const heroPhoto = recap.themePhoto || recap.bestPhotos?.[0] || recap.photos?.[0];
   if (heroPhoto?.dataUrl) {
@@ -331,13 +381,27 @@ export async function downloadSummaryCard(recap) {
     1235
   );
 
-  if (recap.closingMessage) {
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = 'italic 25px sans-serif';
-    ctx.fillText(`"${recap.closingMessage.slice(0, 68)}"`, 72, 1282);
+  if (quoteLines.length > 0) {
+    ctx.fillStyle = 'rgba(255,255,255,0.07)';
+    ctx.beginPath();
+    ctx.roundRect(72, quoteBoxTop, 936, quoteBoxH, 20);
+    ctx.fill();
+
+    // Accent bar on the left of the quote box
+    ctx.fillStyle = '#ff4d8d';
+    ctx.beginPath();
+    ctx.roundRect(72, quoteBoxTop, 6, quoteBoxH, 4);
+    ctx.fill();
+
+    ctx.fillStyle = '#f1f5f9';
+    ctx.font = quoteFont;
+    quoteLines.forEach((line, idx) => {
+      ctx.fillText(line, 102, quoteBoxTop + 44 + idx * quoteLineH);
+    });
+
     ctx.fillStyle = 'rgba(255,255,255,0.45)';
     ctx.font = '20px sans-serif';
-    ctx.fillText('Memora Recap', 72, 1322);
+    ctx.fillText('Memora Recap', 72, canvasHeight - 30);
   } else {
     ctx.fillStyle = 'rgba(255,255,255,0.45)';
     ctx.font = '22px sans-serif';
