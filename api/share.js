@@ -3,11 +3,32 @@ import { getReadyDb } from './_lib/db.js';
 import { getAuthenticatedSession, newRandomHex } from './_lib/auth.js';
 import { handleRouteError, jsonResponse, parseJsonBody, verifySameOrigin } from './_lib/http.js';
 
+function attachShareToPhoto(photo, shareToken) {
+  if (!photo || typeof photo !== 'object') return photo;
+  if (typeof photo.dataUrl === 'string' && photo.dataUrl.startsWith('/api/photo?')) {
+    const sep = photo.dataUrl.includes('?') ? '&' : '?';
+    return {
+      ...photo,
+      dataUrl: `${photo.dataUrl}${sep}share=${encodeURIComponent(shareToken)}`,
+    };
+  }
+  return photo;
+}
+
 function sanitizePublicRecap(payload, shareToken) {
   if (!payload || typeof payload !== 'object') return null;
   const { ownerEmail: _omit, ...rest } = payload;
   return {
     ...rest,
+    themePhoto: attachShareToPhoto(rest.themePhoto, shareToken),
+    firstPhoto: attachShareToPhoto(rest.firstPhoto, shareToken),
+    lastPhoto: attachShareToPhoto(rest.lastPhoto, shareToken),
+    bestPhotos: Array.isArray(rest.bestPhotos)
+      ? rest.bestPhotos.map((p) => attachShareToPhoto(p, shareToken))
+      : [],
+    photos: Array.isArray(rest.photos)
+      ? rest.photos.map((p) => attachShareToPhoto(p, shareToken))
+      : [],
     isSharedView: true,
     shareToken,
   };

@@ -9,23 +9,37 @@ const MAX_PAYLOAD_BYTES = 3.5 * 1024 * 1024;
 
 function isAllowedPhotoUrl(url) {
   if (typeof url !== 'string' || !url) return false;
+  if (/^\/api\/photo\?p=recaps(?:%2F|\/)[a-f0-9]{16}(?:%2F|\/)[a-zA-Z0-9._%-]+$/i.test(url)) return true;
   if (/^https:\/\/[a-z0-9-]+\.public\.blob\.vercel-storage\.com\//i.test(url)) return true;
   if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url)) return true;
   if (/^assets\/demo\/[a-z0-9._-]+$/i.test(url)) return true;
   return false;
 }
 
-function collectBlobUrls(recap) {
-  const urls = new Set();
+function collectBlobTargets(recap) {
+  const targets = new Set();
   const maybeAdd = (u) => {
-    if (typeof u === 'string' && u.includes('.blob.vercel-storage.com/')) {
-      urls.add(u);
+    if (typeof u !== 'string') return;
+    if (u.startsWith('/api/photo?')) {
+      try {
+        const parsed = new URL(u, 'https://local.invalid');
+        const p = parsed.searchParams.get('p');
+        if (p && p.startsWith('recaps/')) targets.add(p);
+      } catch {
+        // ignore malformed url
+      }
+      return;
+    }
+    if (u.includes('.blob.vercel-storage.com/')) {
+      targets.add(u);
     }
   };
   maybeAdd(recap?.themePhoto?.dataUrl);
+  maybeAdd(recap?.firstPhoto?.dataUrl);
+  maybeAdd(recap?.lastPhoto?.dataUrl);
   for (const p of recap?.photos || []) maybeAdd(p?.dataUrl);
   for (const p of recap?.bestPhotos || []) maybeAdd(p?.dataUrl);
-  return Array.from(urls);
+  return Array.from(targets);
 }
 
 export async function GET(request) {
@@ -195,10 +209,10 @@ export async function DELETE(request) {
     `;
 
     if (existing[0]?.payload && process.env.BLOB_READ_WRITE_TOKEN) {
-      const blobUrls = collectBlobUrls(existing[0].payload);
-      if (blobUrls.length > 0) {
+      const blobTargets = collectBlobTargets(existing[0].payload);
+      if (blobTargets.length > 0) {
         try {
-          await del(blobUrls);
+          await del(blobTargets);
         } catch (blobErr) {
           console.error('[api/recaps:DELETE] blob cleanup failed', blobErr);
         }

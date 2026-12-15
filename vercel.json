@@ -8,7 +8,8 @@
     { "source": "/api/admin/stats", "destination": "/api/admin?resource=stats" },
     { "source": "/api/admin/users", "destination": "/api/admin?resource=users" },
     { "source": "/api/auth/google", "destination": "/api/google-auth?step=start" },
-    { "source": "/api/auth/google-callback", "destination": "/api/google-auth?step=callback" }
+    { "source": "/api/auth/google-callback", "destination": "/api/google-auth?step=callback" },
+    { "source": "/api/upload-photo", "destination": "/api/photo" }
   ],
   "headers": [
     {
