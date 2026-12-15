@@ -1,0 +1,605 @@
+import {
+  sanitizeText,
+  isValidEmail,
+  evaluatePasswordStrength,
+  validateImageFile,
+} from './security.js';
+import {
+  registerUser,
+  loginUser,
+  logoutUser,
+  fetchCurrentUser,
+  saveRecap,
+  getMyRecaps,
+  deleteRecapById,
+  fetchAdminStats,
+} from './storage.js';
+import { analyzeAndOptimizePhoto } from './exif.js';
+import { parseMusicLink, resolveMusicLinkPreview } from './music.js';
+import {
+  buildRecapData,
+  createDemoRecap,
+  downloadSummaryCard,
+  RecapPlayer,
+} from './recap.js';
+
+const views = {
+  home: document.getElementById('view-home'),
+  auth: document.getElementById('view-auth'),
+  dashboard: document.getElementById('view-dashboard'),
+};
+
+const player = new RecapPlayer();
+let stagedPhotos = [];
+let customAudio = null;
+let currentUser = null;
+
+function showToast(message) {
+  const container = document.getElementById('toast-container');
+  const toast = document.createElement('div');
+  toast.className = 'toast';
+  toast.textContent = message;
+  container.appendChild(toast);
+  setTimeout(() => toast.remove(), 3600);
+}
+
+function showView(name) {
+  if (name === 'dashboard' && !currentUser) {
+    showAuthTab('login');
+    name = 'auth';
+  }
+  Object.entries(views).forEach(([k, el]) => {
+    el.classList.toggle('active', k === name);
+  });
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function updateNavForUser() {
+  const guestEl = document.getElementById('nav-guest');
+  const userEl = document.getElementById('nav-user');
+  const nameEl = document.getElementById('user-display-name');
+
+  if (currentUser) {
+    guestEl.classList.add('hidden');
+    userEl.classList.remove('hidden');
+    nameEl.textContent = currentUser.name;
+    loadAdminPanel();
+  } else {
+    guestEl.classList.remove('hidden');
+    userEl.classList.add('hidden');
+    nameEl.textContent = '';
+    document.getElementById('admin-panel').classList.add('hidden');
+  }
+}
+
+async function loadAdminPanel() {
+  const panel = document.getElementById('admin-panel');
+  const grid = document.getElementById('admin-stats-grid');
+  if (!currentUser || currentUser.role !== 'admin') {
+    panel.classList.add('hidden');
+    return;
+  }
+  try {
+    const stats = await fetchAdminStats();
+    grid.replaceChildren();
+    const items = [
+      { label: 'Contas', value: stats.totalUsers },
+      { label: 'Recaps', value: stats.totalRecaps },
+      { label: 'Sessões', value: stats.activeSessions },
+    ];
+    items.forEach((it) => {
+      const box = document.createElement('div');
+      box.className = 'admin-stat';
+      const strong = document.createElement('strong');
+      strong.textContent = String(it.value);
+      const span = document.createElement('span');
+      span.textContent = it.label;
+      box.appendChild(strong);
+      box.appendChild(span);
+      grid.appendChild(box);
+    });
+    panel.classList.remove('hidden');
+  } catch {
+    panel.classList.add('hidden');
+  }
+}
+
+/* ==================== AUTH ==================== */
+const authAlert = document.getElementById('auth-alert');
+const formLogin = document.getElementById('form-login');
+const formRegister = document.getElementById('form-register');
+const tabLogin = document.getElementById('tab-login');
+const tabRegister = document.getElementById('tab-register');
+
+function setAuthAlert(msg, type = 'error') {
+  if (!msg) {
+    authAlert.classList.add('hidden');
+    authAlert.textContent = '';
+    return;
+  }
+  authAlert.className = `alert ${type}`;
+  authAlert.textContent = msg;
+}
+
+function showAuthTab(mode) {
+  setAuthAlert('');
+  const isLogin = mode === 'login';
+  tabLogin.classList.toggle('active', isLogin);
+  tabRegister.classList.toggle('active', !isLogin);
+  tabLogin.setAttribute('aria-selected', String(isLogin));
+  tabRegister.setAttribute('aria-selected', String(!isLogin));
+  formLogin.classList.toggle('hidden', !isLogin);
+  formRegister.classList.toggle('hidden', isLogin);
+}
+
+tabLogin.addEventListener('click', () => showAuthTab('login'));
+tabRegister.addEventListener('click', () => showAuthTab('register'));
+
+document.querySelectorAll('.toggle-pw').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const input = document.getElementById(btn.dataset.target);
+    if (!input) return;
+    const isHidden = input.type === 'password';
+    input.type = isHidden ? 'text' : 'password';
+    btn.textContent = isHidden ? 'Ocultar' : 'Mostrar';
+  });
+});
+
+document.getElementById('reg-password').addEventListener('input', (e) => {
+  const info = evaluatePasswordStrength(e.target.value);
+  const fill = document.getElementById('pw-strength-fill');
+  const text = document.getElementById('pw-strength-text');
+  fill.style.width = `${info.pct}%`;
+  fill.style.backgroundColor = info.color;
+  text.textContent = info.label;
+});
+
+formRegister.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  setAuthAlert('');
+
+  const name = sanitizeText(document.getElementById('reg-name').value, 50);
+  const email = document.getElementById('reg-email').value.trim().toLowerCase();
+  const password = document.getElementById('reg-password').value;
+  const pwConfirm = document.getElementById('reg-password-confirm').value;
+
+  if (name.length < 2) {
+    setAuthAlert('Informe seu nome (mínimo 2 caracteres).');
+    return;
+  }
+  if (!isValidEmail(email)) {
+    setAuthAlert('Informe um e-mail válido.');
+    return;
+  }
+  if (password.length < 8) {
+    setAuthAlert('A senha deve ter pelo menos 8 caracteres.');
+    return;
+  }
+  if (password !== pwConfirm) {
+    setAuthAlert('As senhas não coincidem.');
+    return;
+  }
+
+  try {
+    currentUser = await registerUser({ name, email, password });
+    updateNavForUser();
+    formRegister.reset();
+    showToast(`Conta criada! Bem-vindo, ${currentUser.name}.`);
+    await loadSavedRecaps();
+    showView('dashboard');
+  } catch (err) {
+    setAuthAlert(err.message);
+  }
+});
+
+formLogin.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  setAuthAlert('');
+
+  const email = document.getElementById('login-email').value.trim().toLowerCase();
+  const password = document.getElementById('login-password').value;
+
+  if (!isValidEmail(email) || !password) {
+    setAuthAlert('Preencha e-mail e senha válidos.');
+    return;
+  }
+
+  try {
+    currentUser = await loginUser({ email, password });
+    updateNavForUser();
+    formLogin.reset();
+    showToast(`Bem-vindo de volta, ${currentUser.name}.`);
+    await loadSavedRecaps();
+    showView('dashboard');
+  } catch (err) {
+    setAuthAlert(err.message);
+  }
+});
+
+/* ==================== NAVIGATION ==================== */
+document.querySelectorAll('[data-nav]').forEach((el) => {
+  el.addEventListener('click', () => showView(el.dataset.nav));
+});
+
+document.getElementById('nav-brand').addEventListener('click', (e) => {
+  e.preventDefault();
+  showView('home');
+});
+
+document.getElementById('btn-nav-login').addEventListener('click', () => {
+  showAuthTab('login');
+  showView('auth');
+});
+
+document.getElementById('btn-nav-register').addEventListener('click', () => {
+  showAuthTab('register');
+  showView('auth');
+});
+
+document.getElementById('btn-hero-start').addEventListener('click', () => {
+  if (currentUser) {
+    showView('dashboard');
+  } else {
+    showAuthTab('register');
+    showView('auth');
+  }
+});
+
+document.getElementById('btn-hero-demo').addEventListener('click', () => {
+  player.open(createDemoRecap());
+});
+
+document.getElementById('btn-dash-demo').addEventListener('click', () => {
+  player.open(createDemoRecap());
+});
+
+document.getElementById('btn-logout').addEventListener('click', async () => {
+  await logoutUser();
+  currentUser = null;
+  stagedPhotos = [];
+  customAudio = null;
+  renderStagedPhotos();
+  updateNavForUser();
+  showToast('Sessão encerrada.');
+  showView('home');
+});
+
+/* ==================== AUDIO & PHOTO UPLOAD ==================== */
+const audioInput = document.getElementById('recap-audio-input');
+audioInput.addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  if (!file) {
+    customAudio = null;
+    return;
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    showToast('O arquivo de música deve ter no máximo 15 MB.');
+    audioInput.value = '';
+    customAudio = null;
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  customAudio = { url, name: file.name.replace(/\.[^.]+$/, '') };
+  showToast(`Música carregada: ${customAudio.name}`);
+});
+
+const dropzone = document.getElementById('photo-dropzone');
+const photoInput = document.getElementById('photo-input');
+const uploadStatus = document.getElementById('upload-status');
+const stagingWrap = document.getElementById('photos-staging');
+const stagingGrid = document.getElementById('staging-grid');
+const stagingCount = document.getElementById('staging-count');
+
+dropzone.addEventListener('click', () => photoInput.click());
+dropzone.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    photoInput.click();
+  }
+});
+
+dropzone.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  dropzone.classList.add('dragover');
+});
+dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+dropzone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropzone.classList.remove('dragover');
+  if (e.dataTransfer?.files?.length) {
+    handleSelectedFiles(e.dataTransfer.files);
+  }
+});
+
+photoInput.addEventListener('change', (e) => {
+  if (e.target.files?.length) {
+    handleSelectedFiles(e.target.files);
+    photoInput.value = '';
+  }
+});
+
+async function handleSelectedFiles(fileList) {
+  const files = Array.from(fileList).slice(0, 40);
+  const defaultLoc = sanitizeText(document.getElementById('recap-default-location').value, 60);
+
+  uploadStatus.classList.remove('hidden');
+  uploadStatus.textContent = `Analisando ${files.length} foto(s)...`;
+
+  let added = 0;
+  let rejected = 0;
+
+  for (const file of files) {
+    const check = await validateImageFile(file);
+    if (!check.valid) {
+      rejected++;
+      showToast(check.reason);
+      continue;
+    }
+    try {
+      const analyzed = await analyzeAndOptimizePhoto(file, defaultLoc);
+      stagedPhotos.push(analyzed);
+      added++;
+    } catch {
+      rejected++;
+    }
+  }
+
+  uploadStatus.classList.add('hidden');
+  renderStagedPhotos();
+  if (added > 0) {
+    showToast(`${added} foto(s) analisada(s).${rejected ? ` (${rejected} ignorada(s))` : ''}`);
+  }
+}
+
+function toLocalDateInputValue(ts) {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function getDateSourceLabel(photo) {
+  const base =
+    photo.dateSource === 'exif' || photo.dateSource === 'xmp'
+      ? 'Data original'
+      : photo.dateSource === 'filename'
+        ? 'Data pelo nome'
+        : photo.dateSource === 'manual'
+          ? 'Data ajustada'
+          : 'Data do arquivo';
+  return photo.hasGps ? `${base} • GPS` : base;
+}
+
+function renderStagedPhotos() {
+  stagingCount.textContent = String(stagedPhotos.length);
+  stagingWrap.classList.toggle('hidden', stagedPhotos.length === 0);
+  stagingGrid.replaceChildren();
+
+  stagedPhotos.forEach((photo, idx) => {
+    const card = document.createElement('div');
+    card.className = 'photo-item';
+
+    const thumb = document.createElement('div');
+    thumb.className = 'photo-thumb-wrap';
+
+    const img = document.createElement('img');
+    img.src = photo.dataUrl;
+    img.alt = photo.name;
+    img.style.objectPosition = `${photo.focalX ?? 50}% ${photo.focalY ?? 20}%`;
+    thumb.appendChild(img);
+
+    const themeBtn = document.createElement('button');
+    themeBtn.type = 'button';
+    themeBtn.className = `photo-theme-btn ${photo.isTheme ? 'active' : ''}`;
+    themeBtn.textContent = photo.isTheme ? 'Tema ativo' : 'Usar tema';
+    themeBtn.addEventListener('click', () => {
+      const nextState = !photo.isTheme;
+      stagedPhotos.forEach((p) => { p.isTheme = false; });
+      photo.isTheme = nextState;
+      renderStagedPhotos();
+    });
+    thumb.appendChild(themeBtn);
+
+    const starBtn = document.createElement('button');
+    starBtn.type = 'button';
+    starBtn.className = `photo-star-btn ${photo.starred ? 'starred' : ''}`;
+    starBtn.textContent = photo.starred ? 'Favorita' : 'Destacar';
+    starBtn.addEventListener('click', () => {
+      photo.starred = !photo.starred;
+      starBtn.classList.toggle('starred', photo.starred);
+      starBtn.textContent = photo.starred ? 'Favorita' : 'Destacar';
+    });
+    thumb.appendChild(starBtn);
+
+    const score = document.createElement('span');
+    score.className = 'photo-score-badge';
+    score.textContent = `Nota ${photo.qualityScore}`;
+    thumb.appendChild(score);
+
+    const meta = document.createElement('div');
+    meta.className = 'photo-meta-edit';
+
+    const dateLbl = document.createElement('span');
+    dateLbl.className = `photo-date-label ${photo.dateSource === 'file' ? 'is-fallback' : ''}`;
+    dateLbl.textContent = getDateSourceLabel(photo);
+    meta.appendChild(dateLbl);
+
+    const dateInput = document.createElement('input');
+    dateInput.type = 'date';
+    dateInput.className = 'photo-date-input';
+    dateInput.value = toLocalDateInputValue(photo.timestamp);
+    dateInput.title = 'Ajuste a data se o arquivo perdeu os metadados originais';
+    dateInput.addEventListener('change', (e) => {
+      const parts = e.target.value.split('-').map(Number);
+      if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {
+        const updated = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
+        stagedPhotos[idx].timestamp = updated.getTime();
+        stagedPhotos[idx].dateIso = updated.toISOString();
+        stagedPhotos[idx].monthIndex = updated.getMonth();
+        stagedPhotos[idx].year = updated.getFullYear();
+        stagedPhotos[idx].dateSource = 'manual';
+        dateLbl.classList.remove('is-fallback');
+        dateLbl.textContent = getDateSourceLabel(stagedPhotos[idx]);
+      }
+    });
+    meta.appendChild(dateInput);
+
+    const locInput = document.createElement('input');
+    locInput.type = 'text';
+    locInput.className = 'photo-loc-input';
+    locInput.maxLength = 50;
+    locInput.value = photo.location;
+    locInput.placeholder = 'Local da foto...';
+    locInput.addEventListener('input', (e) => {
+      stagedPhotos[idx].location = sanitizeText(e.target.value, 50) || 'Local não informado';
+    });
+    meta.appendChild(locInput);
+
+    card.appendChild(thumb);
+    card.appendChild(meta);
+    stagingGrid.appendChild(card);
+  });
+}
+
+document.getElementById('btn-clear-photos').addEventListener('click', () => {
+  stagedPhotos = [];
+  renderStagedPhotos();
+});
+
+document.getElementById('btn-generate-recap').addEventListener('click', async () => {
+  if (!currentUser || stagedPhotos.length === 0) return;
+
+  const title = sanitizeText(document.getElementById('recap-title').value, 60) || 'Nosso Ano Juntos';
+  const year = Number(document.getElementById('recap-year').value) || 2026;
+  const category = document.getElementById('recap-category').value;
+  const vibeId = document.getElementById('recap-vibe').value;
+  const rawMusicLink = document.getElementById('recap-music-link').value.trim();
+  const closingMessage = sanitizeText(document.getElementById('recap-closing-message').value, 220);
+
+  let musicLink = null;
+  if (rawMusicLink) {
+    musicLink = parseMusicLink(rawMusicLink);
+    if (!musicLink) {
+      showToast('Link inválido. Cole um link de música do YouTube ou Spotify.');
+      return;
+    }
+    const resolved = await resolveMusicLinkPreview(musicLink.originalUrl);
+    if (resolved?.previewUrl) {
+      musicLink.previewUrl = resolved.previewUrl;
+      musicLink.resolvedTitle = resolved.title || '';
+    }
+  }
+
+  const recap = buildRecapData({
+    title,
+    year,
+    category,
+    vibeId,
+    photos: stagedPhotos,
+    ownerEmail: currentUser.email,
+    customAudio,
+    musicLink,
+    closingMessage,
+  });
+
+  try {
+    await saveRecap(recap);
+    await loadSavedRecaps();
+  } catch (err) {
+    showToast(err.message);
+  }
+  player.open(recap);
+});
+
+async function loadSavedRecaps() {
+  if (!currentUser) return;
+  const listEl = document.getElementById('saved-recaps-list');
+  const recaps = await getMyRecaps();
+  listEl.replaceChildren();
+
+  if (recaps.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    const p = document.createElement('p');
+    p.textContent = 'Você ainda não salvou nenhum Recap. Suba suas fotos ao lado para começar.';
+    empty.appendChild(p);
+    listEl.appendChild(empty);
+    return;
+  }
+
+  recaps.forEach((r) => {
+    const card = document.createElement('div');
+    card.className = 'saved-card';
+
+    const top = document.createElement('div');
+    top.className = 'saved-card-top';
+
+    const info = document.createElement('div');
+    const h4 = document.createElement('h4');
+    h4.textContent = `${r.title} (${r.year})`;
+    const meta = document.createElement('div');
+    meta.className = 'saved-card-meta';
+    meta.textContent = `${r.totalPhotos} fotos • ${r.vibeLabel}`;
+    info.appendChild(h4);
+    info.appendChild(meta);
+    top.appendChild(info);
+
+    const actions = document.createElement('div');
+    actions.className = 'saved-card-actions';
+
+    const btnPlay = document.createElement('button');
+    btnPlay.type = 'button';
+    btnPlay.className = 'btn btn-primary btn-sm';
+    btnPlay.textContent = 'Assistir';
+    btnPlay.addEventListener('click', () => player.open(r));
+
+    const btnCard = document.createElement('button');
+    btnCard.type = 'button';
+    btnCard.className = 'btn btn-glass btn-sm';
+    btnCard.textContent = 'Baixar Card';
+    btnCard.addEventListener('click', () => downloadSummaryCard(r));
+
+    const btnDel = document.createElement('button');
+    btnDel.type = 'button';
+    btnDel.className = 'btn btn-outline-sm';
+    btnDel.textContent = 'Excluir';
+    btnDel.addEventListener('click', async () => {
+      await deleteRecapById(r.id);
+      await loadSavedRecaps();
+      showToast('Recap removido.');
+    });
+
+    actions.appendChild(btnPlay);
+    actions.appendChild(btnCard);
+    actions.appendChild(btnDel);
+
+    card.appendChild(top);
+    card.appendChild(actions);
+    listEl.appendChild(card);
+  });
+}
+
+/* ==================== COOKIES & INIT ==================== */
+function initCookieBanner() {
+  const banner = document.getElementById('cookie-banner');
+  const accepted = document.cookie.split(';').some((c) => c.trim().startsWith('memora_cookie_consent=1'));
+  if (!accepted) {
+    banner.classList.remove('hidden');
+  }
+  document.getElementById('btn-accept-cookies').addEventListener('click', () => {
+    document.cookie = 'memora_cookie_consent=1; Max-Age=31536000; Path=/; SameSite=Lax';
+    banner.classList.add('hidden');
+  });
+}
+
+(async function init() {
+  initCookieBanner();
+  const user = await fetchCurrentUser();
+  if (user) {
+    currentUser = user;
+    updateNavForUser();
+    await loadSavedRecaps();
+  }
+})();

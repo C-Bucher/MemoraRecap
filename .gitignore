@@ -1,0 +1,9 @@
+# Dados locais sensíveis (banco de contas, sessões e credenciais admin)
+data/
+data/db.json
+data/admin-credentials.txt
+
+# Arquivos temporários e de sistema
+.DS_Store
+Thumbs.db
+*.log

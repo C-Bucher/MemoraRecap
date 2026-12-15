@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: data:; media-src 'self' https://*.itunes.apple.com https://*.mzstatic.com blob: data:; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://open.spotify.com; connect-src 'self' https://itunes.apple.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Memora — Retrospectiva de Fotos, Locais e Músicas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles/main.css" />
+</head>
+<body>
+  <!-- Ambient Background Glows -->
+  <div class="bg-orb bg-orb-1" aria-hidden="true"></div>
+  <div class="bg-orb bg-orb-2" aria-hidden="true"></div>
+  <div class="bg-orb bg-orb-3" aria-hidden="true"></div>
+
+  <!-- Top Navigation -->
+  <header class="navbar" id="navbar">
+    <div class="container nav-inner">
+      <a href="#inicio" class="brand" id="nav-brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        </span>
+        <span class="brand-text">Memora<span class="brand-badge">Recap</span></span>
+      </a>
+
+      <nav class="nav-links" aria-label="Navegação principal">
+        <button type="button" class="nav-link" data-nav="home">Início</button>
+        <div class="nav-auth-guest" id="nav-guest">
+          <button type="button" class="btn btn-ghost" id="btn-nav-login">Entrar</button>
+          <button type="button" class="btn btn-primary" id="btn-nav-register">Criar Conta</button>
+        </div>
+        <div class="nav-auth-user hidden" id="nav-user">
+          <button type="button" class="btn btn-ghost" data-nav="dashboard">Meus Recaps</button>
+          <span class="user-pill" id="user-display-name">Usuário</span>
+          <button type="button" class="btn btn-outline-sm" id="btn-logout">Sair</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main id="app-main">
+    <!-- ==================== VIEW: HOME ==================== -->
+    <section id="view-home" class="view active">
+      <div class="container hero">
+        <div class="hero-content">
+          <div class="pill-tag">
+            <span class="dot-live"></span>
+            Retrospectiva pessoal de fotos e música
+          </div>
+          <h1 class="hero-title">
+            Transforme seu ano em um <span class="gradient-text">Recap inesquecível</span>
+          </h1>
+          <p class="hero-subtitle">
+            Escolha as fotos da sua galeria — com sua namorada, amigos ou viagens — e o Memora organiza automaticamente seus melhores momentos, os locais visitados e uma trilha sonora que combina com cada história.
+          </p>
+          <div class="hero-actions">
+            <button type="button" class="btn btn-primary btn-lg" id="btn-hero-start">
+              Criar Meu Recap
+            </button>
+            <button type="button" class="btn btn-glass btn-lg" id="btn-hero-demo">
+              Ver Demonstração
+            </button>
+          </div>
+
+          <div class="trust-bar">
+            <div class="trust-item">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+              <span>Seleção das melhores fotos</span>
+            </div>
+            <div class="trust-item">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+              <span>Leitura de data e localização</span>
+            </div>
+            <div class="trust-item">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              <span>Trilha sonora real sincronizada</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Animated Wrapped Preview Card -->
+        <div class="hero-visual" aria-hidden="true">
+          <div class="preview-stack">
+            <div class="preview-card preview-card-back"></div>
+            <div class="preview-card preview-card-front">
+              <div class="preview-story-bars">
+                <span class="active"></span><span></span><span></span><span></span>
+              </div>
+              <div class="preview-badge">NOSSO 2026</div>
+              <div class="preview-photo-mosaic">
+                <div class="mosaic-tile t1">Praia do Forte, BA</div>
+                <div class="mosaic-tile t2">São Paulo, SP</div>
+                <div class="mosaic-tile t3">Campos do Jordão</div>
+              </div>
+              <div class="preview-stats">
+                <div>
+                  <strong>148</strong>
+                  <span>Fotos</span>
+                </div>
+                <div>
+                  <strong>4</strong>
+                  <span>Cidades</span>
+                </div>
+                <div>
+                  <strong>Out</strong>
+                  <span>Mês Top</span>
+                </div>
+              </div>
+              <div class="preview-music">
+                <span class="music-eq"><i></i><i></i><i></i></span>
+                <div>
+                  <div class="music-title">Aliança — Tribalistas</div>
+                  <div class="music-sub">Romântico &amp; Acústico</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Features Section -->
+      <section class="container features-section">
+        <h2 class="section-heading">Como funciona o seu Recap</h2>
+        <div class="features-grid">
+          <article class="feature-card">
+            <div class="feature-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+            </div>
+            <h3>Curadoria das Melhores Fotos</h3>
+            <p>Analisamos iluminação, nitidez, cores e datas da sua galeria para destacar os registros mais marcantes do ano.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+            </div>
+            <h3>Locais Onde Vocês Foram</h3>
+            <p>Identificamos automaticamente os locais e datas das suas fotos para montar o resumo dos lugares visitados.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            </div>
+            <h3>Músicas que Combinam</h3>
+            <p>Ouvimos junto com você: tocamos prévias reais das músicas que combinam com o momento ou sua própria faixa em MP3.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </div>
+            <h3>Card Pronto para Baixar</h3>
+            <p>Ao final da retrospectiva, baixe um pôster em alta resolução com os números, cores e música do seu ano.</p>
+          </article>
+        </div>
+      </section>
+    </section>
+
+    <!-- ==================== VIEW: AUTH (LOGIN / REGISTER) ==================== -->
+    <section id="view-auth" class="view">
+      <div class="container auth-container">
+        <div class="auth-card">
+          <div class="auth-tabs" role="tablist">
+            <button type="button" class="auth-tab active" id="tab-login" role="tab" aria-selected="true">Entrar</button>
+            <button type="button" class="auth-tab" id="tab-register" role="tab" aria-selected="false">Criar Conta</button>
+          </div>
+
+          <div id="auth-alert" class="alert hidden" role="alert"></div>
+
+          <!-- Login Form -->
+          <form id="form-login" class="auth-form" novalidate>
+            <h2>Bem-vindo de volta</h2>
+            <p class="auth-desc">Entre na sua conta para acessar seus Recaps salvos.</p>
+
+            <div class="form-group">
+              <label for="login-email">E-mail</label>
+              <input type="email" id="login-email" autocomplete="email" required placeholder="voce@exemplo.com" />
+            </div>
+
+            <div class="form-group">
+              <label for="login-password">Senha</label>
+              <div class="password-wrap">
+                <input type="password" id="login-password" autocomplete="current-password" required placeholder="Sua senha" />
+                <button type="button" class="toggle-pw" data-target="login-password" aria-label="Mostrar senha">Mostrar</button>
+              </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-full" id="btn-login-submit">
+              Entrar
+            </button>
+          </form>
+
+          <!-- Register Form -->
+          <form id="form-register" class="auth-form hidden" novalidate>
+            <h2>Criar conta</h2>
+            <p class="auth-desc">Crie sua conta gratuita para salvar e montar seus Recaps.</p>
+
+            <div class="form-group">
+              <label for="reg-name">Seu nome</label>
+              <input type="text" id="reg-name" autocomplete="name" required minlength="2" maxlength="50" placeholder="Ex: Caio" />
+            </div>
+
+            <div class="form-group">
+              <label for="reg-email">E-mail</label>
+              <input type="email" id="reg-email" autocomplete="email" required placeholder="voce@exemplo.com" />
+            </div>
+
+            <div class="form-group">
+              <label for="reg-password">Senha</label>
+              <div class="password-wrap">
+                <input type="password" id="reg-password" autocomplete="new-password" required minlength="8" placeholder="Mínimo 8 caracteres" />
+                <button type="button" class="toggle-pw" data-target="reg-password" aria-label="Mostrar senha">Mostrar</button>
+              </div>
+              <div class="pw-strength" aria-live="polite">
+                <div class="pw-strength-bar"><span id="pw-strength-fill"></span></div>
+                <small id="pw-strength-text">Mínimo de 8 caracteres.</small>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="reg-password-confirm">Confirmar senha</label>
+              <input type="password" id="reg-password-confirm" autocomplete="new-password" required placeholder="Repita a senha" />
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-full" id="btn-register-submit">
+              Criar Minha Conta
+            </button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW: DASHBOARD ==================== -->
+    <section id="view-dashboard" class="view">
+      <div class="container dashboard-container">
+        <div class="dashboard-header">
+          <div>
+            <h1>Estúdio de Recapitulação</h1>
+            <p class="muted">Suba as fotos da galeria, ajuste os locais e gere seu Recap com música.</p>
+          </div>
+          <div class="dashboard-header-actions">
+            <button type="button" class="btn btn-glass" id="btn-dash-demo">Ver Demonstração</button>
+          </div>
+        </div>
+
+        <div class="dashboard-grid">
+          <!-- Left: Create Recap Form & Upload -->
+          <div class="panel">
+            <h2 class="panel-title">1. Configurar Novo Recap</h2>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="recap-title">Título do Recap</label>
+                <input type="text" id="recap-title" maxlength="60" value="Nosso Ano Juntos" placeholder="Ex: Nosso 2026" />
+              </div>
+              <div class="form-group form-group-sm">
+                <label for="recap-year">Ano</label>
+                <input type="number" id="recap-year" min="2000" max="2030" value="2026" />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="recap-category">Categoria</label>
+                <select id="recap-category">
+                  <option value="couple">Casal / Namorada</option>
+                  <option value="travel">Viagens e Aventuras</option>
+                  <option value="friends">Amigos</option>
+                  <option value="family">Família</option>
+                  <option value="year">Meu Ano em Geral</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="recap-vibe">Estilo Musical</label>
+                <select id="recap-vibe">
+                  <option value="auto">Automático (pelo tema e fotos)</option>
+                  <option value="romantic">Romântico e Acústico</option>
+                  <option value="summer">Verão, Praia e Estrada</option>
+                  <option value="nostalgic">Nostálgico e Indie</option>
+                  <option value="party">Energia e Festa</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="recap-default-location">Local principal (se as fotos não tiverem GPS)</label>
+                <input type="text" id="recap-default-location" maxlength="60" placeholder="Ex: Rio de Janeiro, Gramado, São Paulo..." />
+              </div>
+              <div class="form-group">
+                <label for="recap-audio-input">Música própria (opcional, MP3/M4A)</label>
+                <input type="file" id="recap-audio-input" accept="audio/mpeg,audio/mp4,audio/wav,audio/ogg" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="recap-music-link">Link do YouTube ou Spotify (opcional)</label>
+              <input type="url" id="recap-music-link" maxlength="300" placeholder="https://open.spotify.com/track/... ou https://youtu.be/..." />
+            </div>
+
+            <div class="form-group">
+              <label for="recap-closing-message">Frase final do Recap (opcional)</label>
+              <textarea id="recap-closing-message" rows="2" maxlength="220" placeholder="Ex: Obrigado por transformar cada momento deste ano em uma memória especial."></textarea>
+            </div>
+
+            <!-- Dropzone -->
+            <div class="dropzone" id="photo-dropzone" tabindex="0" role="button" aria-label="Selecionar fotos da galeria">
+              <input type="file" id="photo-input" multiple accept="image/jpeg,image/png,image/webp" hidden />
+              <div class="dropzone-icon">
+                <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+              </div>
+              <div class="dropzone-title">Arraste suas fotos aqui ou clique para abrir a galeria</div>
+              <div class="dropzone-sub">Suporta JPG, PNG e WebP (máx. 15 MB por foto).</div>
+            </div>
+
+            <div id="upload-status" class="upload-status hidden"></div>
+
+            <!-- Selected Photos Preview & Editor -->
+            <div id="photos-staging" class="photos-staging hidden">
+              <div class="staging-header">
+                <h3>Fotos analisadas (<span id="staging-count">0</span>)</h3>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-photos">Limpar tudo</button>
+              </div>
+              <p class="muted small">Clique em Favorita para destacar nas melhores fotos ou ajuste a data e o local de cada foto.</p>
+              <div class="photo-grid" id="staging-grid"></div>
+
+              <div class="staging-actions">
+                <button type="button" class="btn btn-primary btn-lg btn-full" id="btn-generate-recap">
+                  Gerar e Assistir Meu Recap
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Saved Recaps -->
+          <div class="panel">
+            <h2 class="panel-title">2. Seus Recaps Salvos</h2>
+            <p class="muted small">Seus Recaps ficam salvos na sua conta.</p>
+            <div id="saved-recaps-list" class="saved-list">
+              <div class="empty-state">
+                <p>Você ainda não salvou nenhum Recap. Suba suas fotos ao lado para começar.</p>
+              </div>
+            </div>
+
+            <div id="admin-panel" class="admin-panel hidden">
+              <h3>Painel Administrativo</h3>
+              <div class="admin-stats-grid" id="admin-stats-grid"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== RECAP STORY PLAYER OVERLAY ==================== -->
+  <div id="recap-overlay" class="recap-overlay hidden" role="dialog" aria-modal="true" aria-label="Player de Recapitulação">
+    <div class="recap-stage" id="recap-stage">
+      <!-- Blurred theme photo background -->
+      <div class="recap-theme-bg" id="recap-theme-bg" aria-hidden="true"></div>
+
+      <!-- Top Progress Bars -->
+      <div class="recap-progress-row" id="recap-progress-row"></div>
+
+      <!-- Top Controls (Volume only) -->
+      <div class="recap-top-bar">
+        <div class="recap-meta-group">
+          <div class="recap-meta-pill" id="recap-player-title">Nosso 2026</div>
+          <div class="recap-paused-pill hidden" id="recap-paused-pill" aria-live="polite">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+            <span>Pausado</span>
+          </div>
+        </div>
+        <div class="recap-controls-top">
+          <div class="volume-control">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <input type="range" id="recap-volume" min="0" max="100" value="65" aria-label="Volume da música" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Slide Content Container -->
+      <div class="recap-slides" id="recap-slides"></div>
+
+      <!-- Pause Center Indicator -->
+      <div class="recap-pause-indicator hidden" id="recap-pause-indicator" aria-hidden="true">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.2"/><rect x="14" y="4" width="4" height="16" rx="1.2"/></svg>
+      </div>
+
+      <!-- Navigation Hit Areas & Arrows -->
+      <button type="button" class="recap-nav recap-prev" id="btn-slide-prev" aria-label="Slide anterior">&#8249;</button>
+      <button type="button" class="recap-nav recap-next" id="btn-slide-next" aria-label="Próximo slide">&#8250;</button>
+
+      <!-- Hidden background embed for YouTube audio -->
+      <div id="recap-embed-wrap" class="recap-bg-embed hidden" aria-hidden="true"></div>
+    </div>
+  </div>
+
+  <!-- ==================== PHOTO LIGHTBOX OVERLAY ==================== -->
+  <div id="recap-lightbox" class="recap-lightbox hidden" role="dialog" aria-modal="true" aria-label="Visualização ampliada da foto">
+    <button type="button" class="lightbox-close" id="btn-lightbox-close" aria-label="Fechar foto">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+    <button type="button" class="lightbox-nav lightbox-prev" id="btn-lightbox-prev" aria-label="Foto anterior">&#8249;</button>
+    <figure class="lightbox-figure" id="lightbox-figure">
+      <img id="lightbox-img" src="" alt="" />
+      <figcaption class="lightbox-caption" id="lightbox-caption"></figcaption>
+    </figure>
+    <button type="button" class="lightbox-nav lightbox-next" id="btn-lightbox-next" aria-label="Próxima foto">&#8250;</button>
+  </div>
+
+  <!-- Cookie Consent Banner -->
+  <div id="cookie-banner" class="cookie-banner hidden" role="region" aria-label="Aviso de cookies">
+    <p>Usamos cookies essenciais para manter sua sessão conectada e salvar suas preferências.</p>
+    <button type="button" class="btn btn-primary btn-sm" id="btn-accept-cookies">Aceitar e continuar</button>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
