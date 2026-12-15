@@ -208,7 +208,7 @@ export async function DELETE(request) {
       WHERE id = ${id} AND owner_email = ${sess.email}
     `;
 
-    if (existing[0]?.payload && process.env.BLOB_READ_WRITE_TOKEN) {
+    if (existing[0]?.payload && (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID)) {
       const blobTargets = collectBlobTargets(existing[0].payload);
       if (blobTargets.length > 0) {
         try {

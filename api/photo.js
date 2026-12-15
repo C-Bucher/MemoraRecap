@@ -95,7 +95,7 @@ export async function GET(request) {
       );
     }
 
-    if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    if (!process.env.BLOB_READ_WRITE_TOKEN && !process.env.BLOB_STORE_ID) {
       return jsonResponse({ error: 'Armazenamento privado não configurado.' }, 503);
     }
 
@@ -159,7 +159,7 @@ export async function POST(request) {
       );
     }
 
-    if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    if (!process.env.BLOB_READ_WRITE_TOKEN && !process.env.BLOB_STORE_ID) {
       metric('photos.uploaded', 1, { outcome: 'unconfigured' });
       return jsonResponse({ error: 'Armazenamento privado não configurado.' }, 503);
     }
