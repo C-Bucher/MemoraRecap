@@ -48,6 +48,46 @@ export async function fetchCurrentUser() {
   }
 }
 
+export async function uploadPhotosToStorage(photos) {
+  if (!Array.isArray(photos) || photos.length === 0) return photos;
+
+  const result = photos.map((p) => ({ ...p }));
+  let storageUnavailable = false;
+  const batchSize = 4;
+
+  for (let i = 0; i < result.length; i += batchSize) {
+    if (storageUnavailable) break;
+    const batch = result.slice(i, i + batchSize);
+    await Promise.all(
+      batch.map(async (photo) => {
+        if (storageUnavailable) return;
+        if (!photo?.dataUrl || !photo.dataUrl.startsWith('data:image/')) return;
+        try {
+          const res = await fetch('/api/upload-photo', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: photo.id, dataUrl: photo.dataUrl }),
+          });
+          if (res.status === 404 || res.status === 503) {
+            storageUnavailable = true;
+            return;
+          }
+          if (!res.ok) return;
+          const data = await res.json().catch(() => ({}));
+          if (data?.url) {
+            photo.dataUrl = data.url;
+          }
+        } catch {
+          // Graceful fallback to inline dataUrl if upload route is unavailable locally
+        }
+      })
+    );
+  }
+
+  return result;
+}
+
 export async function saveRecap(recap) {
   const data = await apiRequest('/api/recaps', {
     method: 'POST',

@@ -9,6 +9,7 @@ import {
   loginUser,
   logoutUser,
   fetchCurrentUser,
+  uploadPhotosToStorage,
   saveRecap,
   getMyRecaps,
   deleteRecapById,
@@ -468,7 +469,8 @@ document.getElementById('btn-clear-photos').addEventListener('click', () => {
   renderStagedPhotos();
 });
 
-document.getElementById('btn-generate-recap').addEventListener('click', async () => {
+const btnGenerateRecap = document.getElementById('btn-generate-recap');
+btnGenerateRecap.addEventListener('click', async () => {
   if (!currentUser || stagedPhotos.length === 0) return;
 
   const title = sanitizeText(document.getElementById('recap-title').value, 60) || 'Nosso Ano Juntos';
@@ -492,25 +494,41 @@ document.getElementById('btn-generate-recap').addEventListener('click', async ()
     }
   }
 
-  const recap = buildRecapData({
-    title,
-    year,
-    category,
-    vibeId,
-    photos: stagedPhotos,
-    ownerEmail: currentUser.email,
-    customAudio,
-    musicLink,
-    closingMessage,
-  });
+  const originalLabel = btnGenerateRecap.textContent;
+  btnGenerateRecap.disabled = true;
+  btnGenerateRecap.textContent = 'Preparando seu Recap...';
 
   try {
-    await saveRecap(recap);
-    await loadSavedRecaps();
-  } catch (err) {
-    showToast(err.message);
+    const uploadedPhotos = await uploadPhotosToStorage(stagedPhotos);
+    uploadedPhotos.forEach((p, idx) => {
+      if (stagedPhotos[idx] && p.dataUrl !== stagedPhotos[idx].dataUrl) {
+        stagedPhotos[idx].dataUrl = p.dataUrl;
+      }
+    });
+
+    const recap = buildRecapData({
+      title,
+      year,
+      category,
+      vibeId,
+      photos: uploadedPhotos,
+      ownerEmail: currentUser.email,
+      customAudio,
+      musicLink,
+      closingMessage,
+    });
+
+    try {
+      await saveRecap(recap);
+      await loadSavedRecaps();
+    } catch (err) {
+      showToast(err.message);
+    }
+    player.open(recap);
+  } finally {
+    btnGenerateRecap.disabled = false;
+    btnGenerateRecap.textContent = originalLabel;
   }
-  player.open(recap);
 });
 
 async function loadSavedRecaps() {

@@ -3,6 +3,13 @@ data/
 data/db.json
 data/admin-credentials.txt
 
+# Dependências, ambiente e build local
+node_modules/
+.vercel/
+.env
+.env.local
+.env.*.local
+
 # Arquivos temporários e de sistema
 .DS_Store
 Thumbs.db

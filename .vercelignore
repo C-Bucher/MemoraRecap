@@ -1,0 +1,6 @@
+serve.ps1
+data/
+.env
+.env.local
+README.md
+LICENSE

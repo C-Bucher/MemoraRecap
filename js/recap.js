@@ -235,6 +235,9 @@ export async function downloadSummaryCard(recap) {
     try {
       const img = await new Promise((resolve, reject) => {
         const i = new Image();
+        if (/^https?:\/\//i.test(heroPhoto.dataUrl)) {
+          i.crossOrigin = 'anonymous';
+        }
         i.onload = () => resolve(i);
         i.onerror = reject;
         i.src = heroPhoto.dataUrl;
