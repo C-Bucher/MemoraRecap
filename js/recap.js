@@ -3,6 +3,7 @@
  */
 
 import { detectBestVibe, RealMusicPlayer } from './music.js';
+import { detectImageFocalPoint } from './exif.js';
 
 const MONTH_NAMES = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -176,7 +177,7 @@ export function createDemoRecap() {
 
 function applySmartPhotoFit(img, photo, containerEl = null) {
   const fx = typeof photo?.focalX === 'number' ? photo.focalX : 50;
-  const fy = typeof photo?.focalY === 'number' ? photo.focalY : 20;
+  const fy = typeof photo?.focalY === 'number' ? photo.focalY : 30;
   img.style.objectPosition = `${fx}% ${fy}%`;
 
   if (containerEl) {
@@ -229,7 +230,7 @@ export async function downloadSummaryCard(recap) {
   ctx.font = 'bold 64px sans-serif';
   ctx.fillText(recap.title.slice(0, 26), 72, 190);
 
-  const heroPhoto = recap.bestPhotos?.[0];
+  const heroPhoto = recap.themePhoto || recap.bestPhotos?.[0] || recap.photos?.[0];
   if (heroPhoto?.dataUrl) {
     try {
       const img = await new Promise((resolve, reject) => {
@@ -238,16 +239,35 @@ export async function downloadSummaryCard(recap) {
         i.onerror = reject;
         i.src = heroPhoto.dataUrl;
       });
+      const boxX = 72;
+      const boxY = 240;
+      const boxW = 936;
+      const boxH = 480;
+
+      // Always run fresh face/subject focal-point detection on the rendered image
+      let focal = { focalX: heroPhoto.focalX ?? 50, focalY: heroPhoto.focalY ?? 36 };
+      try {
+        focal = await detectImageFocalPoint(img);
+      } catch {
+        // Keep stored fallback focal point
+      }
+
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(72, 240, 936, 480, 32);
+      ctx.roundRect(boxX, boxY, boxW, boxH, 32);
       ctx.clip();
-      const scale = Math.max(936 / img.width, 480 / img.height);
+
+      const scale = Math.max(boxW / img.width, boxH / img.height);
       const dw = img.width * scale;
       const dh = img.height * scale;
-      const fx = (typeof heroPhoto.focalX === 'number' ? heroPhoto.focalX : 50) / 100;
-      const fy = (typeof heroPhoto.focalY === 'number' ? heroPhoto.focalY : 20) / 100;
-      ctx.drawImage(img, 72 + (936 - dw) * fx, 240 + (480 - dh) * fy, dw, dh);
+
+      // Full-bleed cover crop centered directly on the detected face/subject
+      const faceX = (typeof focal.focalX === 'number' ? focal.focalX : 50) / 100;
+      const faceY = (typeof focal.focalY === 'number' ? focal.focalY : 36) / 100;
+      const offsetX = Math.max(boxW - dw, Math.min(0, boxW * 0.5 - faceX * dw));
+      const offsetY = Math.max(boxH - dh, Math.min(0, boxH * 0.44 - faceY * dh));
+
+      ctx.drawImage(img, boxX + offsetX, boxY + offsetY, dw, dh);
       ctx.restore();
     } catch {
       // Ignore if image fails
@@ -259,20 +279,20 @@ export async function downloadSummaryCard(recap) {
   ctx.roundRect(72, 760, 936, 200, 26);
   ctx.fill();
 
-  const topLoc = recap.topLocations?.[0]?.name || 'Vários lugares';
+  const rawTopLoc = recap.topLocations?.[0]?.name || 'Vários lugares';
+  const topLoc = rawTopLoc.length > 20 ? `${rawTopLoc.slice(0, 19).trim()}…` : rawTopLoc;
   const stats = [
-    { label: 'FOTOS ANALISADAS', val: String(recap.totalPhotos) },
-    { label: 'MÊS MAIS MARCANTE', val: recap.topMonth },
-    { label: 'LOCAL FAVORITO', val: topLoc.slice(0, 18) },
+    { label: 'FOTOS ANALISADAS', val: String(recap.totalPhotos), x: 108, maxW: 250 },
+    { label: 'MÊS MAIS MARCANTE', val: recap.topMonth, x: 394, maxW: 265 },
+    { label: 'LOCAL FAVORITO', val: topLoc, x: 690, maxW: 292 },
   ];
-  stats.forEach((st, idx) => {
-    const x = 110 + idx * 310;
+  stats.forEach((st) => {
     ctx.fillStyle = '#9ba3bc';
-    ctx.font = 'bold 22px sans-serif';
-    ctx.fillText(st.label, x, 825);
+    ctx.font = 'bold 21px sans-serif';
+    ctx.fillText(st.label, st.x, 825, st.maxW);
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 38px sans-serif';
-    ctx.fillText(st.val, x, 885);
+    ctx.font = 'bold 34px sans-serif';
+    ctx.fillText(st.val, st.x, 885, st.maxW);
   });
 
   ctx.fillStyle = '#9ba3bc';

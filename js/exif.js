@@ -443,8 +443,18 @@ async function detectSmartFocalPoint(img, sampleData, sw, sh) {
     }
   }
 
-  // 2. Deterministic YCbCr skin-tone + edge saliency analyzer (works in every browser)
-  const upperSkinPts = [];
+  // 2. Sliding-window face-cluster & saliency detector (avoids beige walls/curtains)
+  const gridW = 16;
+  const gridH = 16;
+  const cellW = sw / gridW;
+  const cellH = sh / gridH;
+  const cellSkin = new Float32Array(gridW * gridH);
+  const cellEdge = new Float32Array(gridW * gridH);
+  const cellDark = new Float32Array(gridW * gridH);
+  const rowSkinCount = new Uint16Array(sh);
+  const rowEdgeSum = new Float32Array(sh);
+  const skinMask = new Uint8Array(sw * sh);
+
   let salWeightSum = 0;
   let salXSum = 0;
   let salYSum = 0;
@@ -456,30 +466,24 @@ async function detectSmartFocalPoint(img, sampleData, sw, sh) {
       const g = sampleData[idx + 1];
       const b = sampleData[idx + 2];
 
-      const maxC = Math.max(r, g, b);
-      const minC = Math.min(r, g, b);
-      const chroma = maxC - minC;
-
-      // YCbCr skin-tone range (robust across diverse skin tones, excludes gray/white backdrops)
       const Y = 0.299 * r + 0.587 * g + 0.114 * b;
       const Cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
       const Cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+
+      // Human skin-tone check (supports warm/amber indoor lighting while rejecting neutral/gray walls)
       const isSkin =
         Y > 42 &&
-        Y < 245 &&
-        chroma >= 14 &&
-        Cb >= 77 &&
-        Cb <= 127 &&
-        Cr >= 133 &&
-        Cr <= 173 &&
-        r > b;
+        Y < 232 &&
+        r > g &&
+        g > b &&
+        r - b >= 18 &&
+        r - g >= 10 &&
+        Cb >= 55 &&
+        Cb <= 128 &&
+        Cr >= 134 &&
+        Cr <= 188;
 
-      // Focus on upper 60% and central 84% where faces appear (ignore hands at bottom edges)
-      if (isSkin && y < sh * 0.6 && x >= sw * 0.08 && x <= sw * 0.92) {
-        upperSkinPts.push({ x, y });
-      }
-
-      // Edge/detail saliency for non-portrait photos
+      let edge = 0;
       if (x + 1 < sw && y + 1 < sh) {
         const rightIdx = idx + 4;
         const downIdx = idx + sw * 4;
@@ -491,52 +495,136 @@ async function detectSmartFocalPoint(img, sampleData, sw, sh) {
           Math.abs(r - sampleData[downIdx]) +
           Math.abs(g - sampleData[downIdx + 1]) +
           Math.abs(b - sampleData[downIdx + 2]);
-        const edge = (dx + dy) / 6;
-        if (edge > 12) {
-          // Mild upper-third prior so framing prefers heads/horizons over floor/ground
-          const yPrior = y < sh * 0.55 ? 1.35 : 0.75;
-          const w = edge * yPrior;
-          salWeightSum += w;
-          salXSum += x * w;
-          salYSum += y * w;
-        }
+        // Require 2D texture (both horizontal & vertical contrast) to ignore vertical curtain folds
+        const minGrad = Math.min(dx, dy);
+        edge = (dx + dy) / 6 + minGrad / 6;
+      }
+
+      if (isSkin) {
+        skinMask[y * sw + x] = 1;
+        rowSkinCount[y]++;
+      }
+      rowEdgeSum[y] += edge;
+
+      const gx = Math.min(gridW - 1, Math.floor(x / cellW));
+      const gy = Math.min(gridH - 1, Math.floor(y / cellH));
+      const gi = gy * gridW + gx;
+      cellEdge[gi] += edge;
+      if (Y < 85) cellDark[gi] += 1;
+
+      if (edge > 14) {
+        const yPrior = y >= sh * 0.12 && y <= sh * 0.72 ? 1.25 : 0.75;
+        const w = edge * yPrior;
+        salWeightSum += w;
+        salXSum += x * w;
+        salYSum += y * w;
       }
     }
   }
 
-  // If significant skin pixels are found in the upper 60%, lock onto the uppermost face band
-  if (upperSkinPts.length >= 14) {
-    upperSkinPts.sort((a, b) => a.y - b.y);
-    // 18th percentile Y targets the upper face/eyes rather than neck/chest/hands
-    const targetIdx = Math.floor(upperSkinPts.length * 0.18);
-    const faceBandY = upperSkinPts[targetIdx].y;
+  // Populate cellSkin while rejecting uniform full-width background rows (walls/curtains/sand)
+  for (let y = 0; y < sh; y++) {
+    const rowSkinRatio = rowSkinCount[y] / sw;
+    const avgRowEdge = rowEdgeSum[y] / sw;
+    const isUniformBackdropRow = rowSkinRatio > 0.58 && avgRowEdge < 14;
+    if (isUniformBackdropRow) continue;
 
-    // Average X of skin pixels in that upper face band
-    const bandPts = upperSkinPts.filter((p) => Math.abs(p.y - faceBandY) <= sh * 0.14);
-    const avgX =
-      bandPts.length > 0
-        ? bandPts.reduce((s, p) => s + p.x, 0) / bandPts.length
-        : sw / 2;
-
-    const rawYPct = (faceBandY / sh) * 100;
-    // Subtract headroom margin so tops of heads stay cleanly inside landscape crops
-    const focalY = Math.max(0, Math.min(40, Math.round(rawYPct - 8)));
-    const focalX = Math.max(20, Math.min(80, Math.round((avgX / sw) * 100)));
-    return { focalX, focalY };
+    for (let x = 0; x < sw; x++) {
+      if (skinMask[y * sw + x]) {
+        const gx = Math.min(gridW - 1, Math.floor(x / cellW));
+        const gy = Math.min(gridH - 1, Math.floor(y / cellH));
+        cellSkin[gy * gridW + gx] += 1;
+      }
+    }
   }
 
-  // Fallback for landscapes / objects / dark portraits without detected skin
+  // Find best 3x3 cell face-like window (skin + facial detail + nearby hair/eye dark pixels)
+  const pixelsPerCell = cellW * cellH;
+  let bestScore = 0;
+  let bestCx = gridW / 2;
+  let bestCy = gridH * 0.35;
+
+  for (let wy = 0; wy <= gridH - 3; wy++) {
+    const centerYNorm = (wy + 1.5) / gridH;
+    if (centerYNorm > 0.78) continue;
+    for (let wx = 0; wx <= gridW - 3; wx++) {
+      const centerXNorm = (wx + 1.5) / gridW;
+      let winSkin = 0;
+      let winEdge = 0;
+      let winDark = 0;
+
+      for (let dy = 0; dy < 3; dy++) {
+        for (let dx = 0; dx < 3; dx++) {
+          const gi = (wy + dy) * gridW + (wx + dx);
+          winSkin += cellSkin[gi];
+          winEdge += cellEdge[gi];
+          winDark += cellDark[gi];
+        }
+      }
+
+      // Check dark hair/eyebrow presence in row just above the window too
+      let topDark = 0;
+      if (wy > 0) {
+        for (let dx = 0; dx < 3; dx++) {
+          topDark += cellDark[(wy - 1) * gridW + (wx + dx)];
+        }
+      }
+
+      const skinFrac = winSkin / (9 * pixelsPerCell);
+      const avgEdge = winEdge / (9 * pixelsPerCell);
+      if (avgEdge < 6) continue; // Reject smooth flat walls/curtains
+
+      const darkFrac = (winDark + topDark * 1.4) / (6 * pixelsPerCell);
+      // Require either skin presence OR strong localized dark-hair/eye contrast cluster
+      if (skinFrac < 0.06 && darkFrac < 0.22) continue;
+
+      const skinBonus = skinFrac >= 0.06 ? 0.6 + Math.min(1.6, skinFrac * 3.2) : 0.45;
+      const darkBonus = 1 + Math.min(1.1, darkFrac * 1.2);
+      const xCenterPrior = 1 - Math.abs(centerXNorm - 0.5) * 0.7;
+      const yPrior = centerYNorm >= 0.16 && centerYNorm <= 0.62 ? 1.2 : 0.8;
+      const score = skinBonus * Math.min(28, avgEdge) * darkBonus * xCenterPrior * yPrior;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestCx = wx + 1.5;
+        bestCy = wy + 1.5;
+      }
+    }
+  }
+
+  if (bestScore >= 6) {
+    const rawX = (bestCx / gridW) * 100;
+    const rawY = (bestCy / gridH) * 100;
+    return {
+      focalX: Math.max(20, Math.min(80, Math.round(rawX))),
+      focalY: Math.max(12, Math.min(68, Math.round(rawY))),
+    };
+  }
+
+  // Fallback for non-portrait / scenic photos
   let focalX = 50;
-  let focalY = isPortrait ? 20 : 42;
+  let focalY = isPortrait ? 32 : 45;
   if (salWeightSum > 0) {
     focalX = Math.max(20, Math.min(80, Math.round((salXSum / salWeightSum / sw) * 100)));
     const salYPct = (salYSum / salWeightSum / sh) * 100;
     focalY = isPortrait
-      ? Math.max(6, Math.min(32, Math.round(salYPct * 0.55)))
-      : Math.max(15, Math.min(70, Math.round(salYPct)));
+      ? Math.max(14, Math.min(62, Math.round(salYPct * 0.82)))
+      : Math.max(18, Math.min(72, Math.round(salYPct)));
   }
 
   return { focalX, focalY };
+}
+
+export async function detectImageFocalPoint(img) {
+  const sw = 64;
+  const sh = 64;
+  const sampleCanvas = document.createElement('canvas');
+  sampleCanvas.width = sw;
+  sampleCanvas.height = sh;
+  const sCtx = sampleCanvas.getContext('2d');
+  sCtx.drawImage(img, 0, 0, sw, sh);
+  const { data } = sCtx.getImageData(0, 0, sw, sh);
+  return detectSmartFocalPoint(img, data, sw, sh);
 }
 
 /**
