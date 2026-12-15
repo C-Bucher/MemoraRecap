@@ -480,7 +480,7 @@ btnGenerateRecap.addEventListener('click', async () => {
 
   const title = sanitizeText(document.getElementById('recap-title').value, 60) || 'Nosso Ano Juntos';
   const year = Number(document.getElementById('recap-year').value) || 2026;
-  const category = document.getElementById('recap-category').value;
+  const category = 'auto';
   const vibeId = 'auto';
   const rawMusicLink = document.getElementById('recap-music-link').value.trim();
   const closingMessage = sanitizeText(document.getElementById('recap-closing-message').value, 220);

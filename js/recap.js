@@ -706,9 +706,7 @@ export class RecapPlayer {
       this.music.playDirectUrl(recap.musicLink.previewUrl);
     } else if (recap.musicLink?.provider === 'youtube' && recap.musicLink.embedUrl) {
       this._renderBgEmbed(recap.musicLink, vol);
-    } else if (recap.customAudio?.url) {
-      this.music.start();
-    } else if (recap.autoPlayVibe) {
+    } else {
       this.music.start();
     }
 
